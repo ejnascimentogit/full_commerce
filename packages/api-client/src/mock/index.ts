@@ -149,7 +149,12 @@ import { createProduct as createProductStore, findProductById, listProducts, upd
 import { resizeImageToDataUrl } from "./image";
 import { createVendor as createVendorStore, listVendors, updateVendor as updateVendorStore } from "./vendors-store";
 
-const delay = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
+// Com o navegador sem rede, o mock falha como a API real ("Failed to fetch") — é o que deixa testar o app do vendedor
+// sem internet (fila de pedidos, dados guardados) no modo demonstração.
+const delay = (ms = 150) =>
+  new Promise((resolve, reject) =>
+    setTimeout(() => (typeof navigator !== "undefined" && navigator.onLine === false ? reject(new TypeError("Failed to fetch")) : resolve(undefined)), ms),
+  );
 
 // Espelha convertQuoteToOrderInternal do backend real (supabase/functions/api/index.ts)
 // — mesma máquina de estados (só converte a partir de "accepted", trava contra

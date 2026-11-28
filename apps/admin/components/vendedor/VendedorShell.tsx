@@ -1,12 +1,15 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { userCan } from "@ecommerce/api-client";
+import { apiClient, createOfflineSalesApi, userCan, type OfflineSales, type OfflineState } from "@ecommerce/api-client";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { useStoreBrand } from "@/lib/use-store-brand";
+import { indexedDbStore } from "@/lib/idb-store";
+import { SalesApiProvider } from "@/components/forca-vendas/sales-api-context";
 import { InstallBanner } from "./InstallBanner";
+import { OfflineBar } from "./OfflineBar";
 
 // Moldura do app do vendedor: cabeçalho curto, conteúdo e barra de abas fixa embaixo (Pedidos · Clientes · Produtos).
 // A altura da barra vai na variável --vnav-h, que as barras de ação "grudadas" do Novo pedido usam pra não ficar
@@ -14,7 +17,11 @@ import { InstallBanner } from "./InstallBanner";
 
 const NAV_HEIGHT = "calc(4rem + env(safe-area-inset-bottom))";
 
-const ChromeContext = createContext<{ setHideNav: (hide: boolean) => void }>({ setHideNav: () => {} });
+const ChromeContext = createContext<{ setHideNav: (hide: boolean) => void; offline: OfflineSales | null; offlineState: OfflineState | null }>({
+  setHideNav: () => {},
+  offline: null,
+  offlineState: null,
+});
 export const useVendedorChrome = () => useContext(ChromeContext);
 
 const TABS = [
@@ -47,14 +54,41 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
     if (!loading && !user && !isLogin) router.replace("/vendedor/entrar");
   }, [loading, user, isLogin, router]);
 
+  // Sem internet: uma fila e uma cópia dos dados por vendedor logado (ver packages/api-client/src/offline-sales.ts).
+  const offline = useMemo(() => (user ? createOfflineSalesApi({ api: apiClient, store: indexedDbStore(), namespace: user.id }) : null), [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [offlineState, setOfflineState] = useState<OfflineState | null>(null);
+  useEffect(() => offline?.subscribe(setOfflineState), [offline]);
+
+  // Manda a fila ao abrir, quando o sinal volta e a cada minuto enquanto houver algo pendente.
+  useEffect(() => {
+    if (!offline) return;
+    const trySync = () => {
+      const st = offline.getState();
+      if (st.queue.some((q) => q.status === "pending") || st.pendingDrafts > 0) offline.sync().catch(() => undefined);
+    };
+    offline.ready.then(trySync);
+    window.addEventListener("online", trySync);
+    const timer = window.setInterval(trySync, 60_000);
+    return () => {
+      window.removeEventListener("online", trySync);
+      window.clearInterval(timer);
+    };
+  }, [offline]);
+
+  // Service worker só do app (escopo /vendedor/): guarda as telas pra abrir sem internet. O painel não muda.
+  useEffect(() => {
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/vendedor-sw.js", { scope: "/vendedor/" }).catch(() => undefined);
+  }, []);
+
   if (isLogin) return <>{children}</>;
-  if (loading || !user) {
+  if (loading || !user || !offline) {
     return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Carregando…</div>;
   }
 
   const showNav = !hideNav;
   return (
-    <ChromeContext.Provider value={{ setHideNav }}>
+    <ChromeContext.Provider value={{ setHideNav, offline, offlineState }}>
+      <SalesApiProvider value={offline.api}>
       <div className="min-h-screen bg-slate-50" style={{ ["--vnav-h" as string]: showNav ? NAV_HEIGHT : "0px" }}>
         <header className="bg-slate-900 text-white px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center gap-3">
           <div className="flex-1 min-w-0">
@@ -81,6 +115,7 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
             </p>
           ) : (
             <>
+              <OfflineBar offline={offline} state={offlineState} />
               <InstallBanner />
               {children}
             </>
@@ -110,6 +145,7 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
           </nav>
         )}
       </div>
+      </SalesApiProvider>
     </ChromeContext.Provider>
   );
 }

@@ -10,7 +10,8 @@ import type {
   SalesProduct,
   StoreSettings,
 } from "@ecommerce/types";
-import { apiClient, userCan } from "@ecommerce/api-client";
+import { userCan, type QueuedResult } from "@ecommerce/api-client";
+import { useSalesApi } from "./sales-api-context";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { money } from "@/lib/whatsapp";
 import { ClientePicker } from "@/components/forca-vendas/ClientePicker";
@@ -21,7 +22,7 @@ type Step =
   | { kind: "clientes" }
   | { kind: "ficha"; customer: Customer }
   | { kind: "pedido"; customer: Customer; draft?: OrderDraft }
-  | { kind: "enviado"; order: Order; customer: Customer };
+  | { kind: "enviado"; order: QueuedResult; customer: Customer };
 
 // Fluxo do Novo pedido (carteira -> ficha do cliente -> pedido em abas -> enviado), usado em dois lugares: no painel
 // (Comercial -> Vendas -> + Novo pedido) e no app do vendedor (/vendedor/clientes). Quem usa decide pra onde levam
@@ -39,6 +40,7 @@ export function NovoPedidoFlow({
   initialCustomerId?: string;
 }) {
   const { user } = useAdminAuth();
+  const api = useSalesApi();
   const allowed = userCan(user, "pedidos.criar");
   const [step, setStep] = useState<Step>({ kind: "clientes" });
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -53,9 +55,9 @@ export function NovoPedidoFlow({
     if (!user || !allowed) return;
     setLoading(true);
     Promise.all([
-      apiClient.getSalesCustomers(),
-      apiClient.getOrderDrafts(),
-      apiClient.getStoreSettings(),
+      api.getSalesCustomers(),
+      api.getOrderDrafts(),
+      api.getStoreSettings(),
     ])
       .then(([c, d, s]) => {
         setCustomers(c ?? []);
@@ -64,24 +66,24 @@ export function NovoPedidoFlow({
       })
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
-    apiClient
+    api
       .getRegions({ includeInactive: true })
       .then((r) => setRegions(r ?? []))
       .catch(() => setRegions([]));
-  }, [user, allowed]);
+  }, [user, allowed, api]);
 
   // A tabela de produtos carrega assim que o vendedor abre a ficha, pra já estar pronta quando ele iniciar o pedido.
   useEffect(() => {
     if (step.kind !== "ficha" && step.kind !== "pedido") return;
     if (products !== null) return;
-    apiClient
+    api
       .getSalesProducts()
       .then((p) => setProducts(p ?? []))
       .catch(() => setProducts([]));
-  }, [step.kind, products]);
+  }, [step.kind, products, api]);
 
   async function deleteDraft(draft: OrderDraft) {
-    await apiClient.deleteOrderDraft(draft.id).catch(() => undefined);
+    await api.deleteOrderDraft(draft.id).catch(() => undefined);
     setDrafts((current) => current.filter((d) => d.id !== draft.id));
   }
 
@@ -155,19 +157,19 @@ export function NovoPedidoFlow({
       ) : step.kind === "enviado" ? (
         <div className="bg-white border border-slate-200 rounded-lg p-6 text-center">
           <p className="text-4xl mb-2" aria-hidden>
-            ✅
+            {step.order.queued ? "📶" : "✅"}
           </p>
           <h2 className="text-lg font-semibold text-slate-900">
-            Pedido {step.order.orderNumber} enviado
+            {step.order.queued ? "Pedido salvo no aparelho" : `Pedido ${step.order.orderNumber} enviado`}
           </h2>
           <p className="text-sm text-slate-500 mt-1">
-            {step.customer.name} · {step.order.items.length}{" "}
-            {step.order.items.length === 1 ? "item" : "itens"} ·{" "}
-            {money(step.order.total)}
+            {step.order.queued
+              ? `${step.customer.name} · ${money(step.order.total)}. Sem internet agora: ele vai sozinho quando o sinal voltar.`
+              : `${step.customer.name} · ${step.order.items.length} ${step.order.items.length === 1 ? "item" : "itens"} · ${money(step.order.total)}`}
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center mt-5">
             <Link
-              href={orderHref(step.order)}
+              href={step.order.queued ? orderHref({ ...step.order, id: "" }) : orderHref(step.order)}
               className="border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium px-4 py-2.5 rounded-md"
             >
               Ver pedido

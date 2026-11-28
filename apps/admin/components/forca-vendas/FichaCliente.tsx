@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import type { Customer, DeliveryRegion, Order, StoreSettings } from "@ecommerce/types";
-import { apiClient, customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import { customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { Card, daysSince, Field, planLabel, shortDate, Tabs } from "./shared";
+import { useSalesApi } from "./sales-api-context";
 
 type FichaTab = "cadastro" | "plano" | "endereco" | "historico";
 
@@ -25,14 +26,15 @@ export function FichaCliente({
 }) {
   const [tab, setTab] = useState<FichaTab>("cadastro");
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const api = useSalesApi();
 
   useEffect(() => {
     setOrders(null);
-    apiClient
+    api
       .getSalesCustomerOrders(customer.id)
       .then(setOrders)
       .catch(() => setOrders([]));
-  }, [customer.id]);
+  }, [customer.id, api]);
 
   const region = regions.find((r) => r.id === customer.regionId);
   const validOrders = (orders ?? []).filter((o) => o.status !== "CANCELLED" && o.status !== "REFUNDED");

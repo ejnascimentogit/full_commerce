@@ -50,6 +50,9 @@ import type {
 
 const CUSTOMER_TOKEN_KEY = "ecommerce.rest.customerToken";
 const ADMIN_TOKEN_KEY = "ecommerce.rest.adminToken";
+// Só existe quando o login foi feito pelo app do vendedor (keepSignedIn): com ele o acesso vencido (1 hora) é renovado
+// sozinho, sem pedir senha de novo — é o que permite mandar a fila de pedidos depois de horas sem sinal.
+const ADMIN_REFRESH_KEY = "ecommerce.rest.adminRefresh";
 
 // Implementa a mesma interface ApiClient do mock/, chamando o backend real
 // (Supabase Edge Function) documentado em references/api-contract.md.
@@ -71,7 +74,34 @@ function createRestApiClient(baseUrl: string): ApiClient {
     localStorage.removeItem(key);
   }
 
-  async function request<T>(path: string, init?: RequestInit & { tokenKey?: string }): Promise<T> {
+  // Uma renovação por vez, mesmo com várias chamadas recebendo 401 juntas.
+  let refreshing: Promise<boolean> | null = null;
+  function refreshAdminToken(): Promise<boolean> {
+    const refreshToken = getToken(ADMIN_REFRESH_KEY);
+    if (!refreshToken) return Promise.resolve(false);
+    refreshing ??= fetch(`${baseUrl}/api/admin/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          // Renovação recusada (senha trocada, sessão revogada): só aí o vendedor precisa entrar de novo.
+          if (res.status === 401) clearToken(ADMIN_REFRESH_KEY);
+          return false;
+        }
+        const body = (await res.json()) as { token: string; refreshToken: string };
+        setToken(ADMIN_TOKEN_KEY, body.token);
+        setToken(ADMIN_REFRESH_KEY, body.refreshToken);
+        return true;
+      })
+      .finally(() => {
+        refreshing = null;
+      });
+    return refreshing;
+  }
+
+  async function request<T>(path: string, init?: RequestInit & { tokenKey?: string }, retried = false): Promise<T> {
     const { tokenKey, ...rest } = init ?? {};
     const token = tokenKey ? getToken(tokenKey) : null;
     const res = await fetch(`${baseUrl}${path}`, {
@@ -82,7 +112,10 @@ function createRestApiClient(baseUrl: string): ApiClient {
         ...rest.headers,
       },
     });
-    if (res.status === 401) return null as T;
+    if (res.status === 401) {
+      if (tokenKey === ADMIN_TOKEN_KEY && !retried && (await refreshAdminToken())) return request<T>(path, init, true);
+      return null as T;
+    }
     if (!res.ok) {
       const body = await res.json().catch(() => null);
       throw new Error(body?.error?.code ?? `API error ${res.status} on ${path}`);
@@ -201,13 +234,15 @@ function createRestApiClient(baseUrl: string): ApiClient {
       setToken(ADMIN_TOKEN_KEY, token);
       return adminUser;
     },
-    adminLogin: async (email: string, password: string) => {
-      const result = await request<{ token: string; adminUser: AdminUser } | null>("/api/admin/auth/login", {
+    adminLogin: async (email: string, password: string, options?: { keepSignedIn?: boolean }) => {
+      const result = await request<{ token: string; refreshToken?: string; adminUser: AdminUser } | null>("/api/admin/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
       if (!result) throw new Error("INVALID_CREDENTIALS");
       setToken(ADMIN_TOKEN_KEY, result.token);
+      if (options?.keepSignedIn && result.refreshToken) setToken(ADMIN_REFRESH_KEY, result.refreshToken);
+      else clearToken(ADMIN_REFRESH_KEY);
       return result.adminUser;
     },
     resetAdminPassword: (email: string) =>
@@ -215,6 +250,7 @@ function createRestApiClient(baseUrl: string): ApiClient {
     adminLogout: async () => {
       await request<void>("/api/admin/auth/logout", { method: "POST", tokenKey: ADMIN_TOKEN_KEY });
       clearToken(ADMIN_TOKEN_KEY);
+      clearToken(ADMIN_REFRESH_KEY);
     },
     getCurrentAdminUser: () => request<AdminUser | null>("/api/admin/auth/me", { tokenKey: ADMIN_TOKEN_KEY }),
     createProduct: (input: CreateProductInput) =>

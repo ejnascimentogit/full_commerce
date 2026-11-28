@@ -447,6 +447,8 @@ export interface CreateAdminOrderInput {
   items: SalesOrderLine[];
   /** Rascunho que virou pedido: o servidor apaga. */
   draftId?: string;
+  /** UUID gerado no aparelho (app do vendedor): reenviar o mesmo pedido não duplica — o servidor devolve o já gravado. */
+  clientRequestId?: string;
 }
 
 export interface OrderItemAdjustment {

@@ -29,11 +29,15 @@ export function ThemeInjector() {
       }
     }
 
-    apiClient.getStoreSettings().then((settings) => {
-      const palette = deriveBrandPalette(settings.brandColor);
-      applyPalette(palette);
-      localStorage.setItem(CACHE_KEY, JSON.stringify(palette));
-    });
+    apiClient
+      .getStoreSettings()
+      .then((settings) => {
+        const palette = deriveBrandPalette(settings.brandColor);
+        applyPalette(palette);
+        localStorage.setItem(CACHE_KEY, JSON.stringify(palette));
+      })
+      // Sem internet (app do vendedor offline): fica a paleta guardada acima.
+      .catch(() => {});
   }, []);
 
   return null;

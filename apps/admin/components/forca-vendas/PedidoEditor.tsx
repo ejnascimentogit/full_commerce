@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import type { AdminUser, Customer, Order, OrderDraft, PaymentMethod, SalesOrderLine, SalesProduct, StoreSettings } from "@ecommerce/types";
 import {
-  apiClient,
   customerNumber,
   discountFromPrice,
   formatProductQuantity,
@@ -23,6 +22,7 @@ import {
 } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { Card, defaultAddressId, planLabel, Tabs } from "./shared";
+import { useSalesApi } from "./sales-api-context";
 
 type PedidoTab = "cabecalho" | "produtos" | "promocoes" | "itens" | "totais" | "alertas";
 
@@ -75,6 +75,7 @@ export function PedidoEditor({
 }) {
   const enabledMethods = PAYMENT_METHOD_ORDER.filter((m) => settings.enabledPaymentMethods.includes(m));
   const canChangePlan = userCan(user, "pedidos.alterar_plano");
+  const api = useSalesApi();
   const planLocked = !!customer.preferredPaymentMethod && !canChangePlan;
 
   const [tab, setTab] = useState<PedidoTab>(draft?.data.items.length ? "itens" : "produtos");
@@ -146,7 +147,7 @@ export function PedidoEditor({
     setMessage(null);
     try {
       const id = draftId ?? newDraftId();
-      const saved = await apiClient.saveOrderDraft(id, { customerId: customer.id, data: draftData() });
+      const saved = await api.saveOrderDraft(id, { customerId: customer.id, data: draftData() });
       if (!saved) throw new Error("UNAUTHENTICATED");
       setDraftId(saved.id);
       onDraftSaved(saved);
@@ -166,15 +167,19 @@ export function PedidoEditor({
     setBusy("send");
     setMessage(null);
     try {
-      const order = await apiClient.createAdminOrder({
-        customerId: customer.id,
-        addressId,
-        paymentMethod,
-        installments: paymentMethod === "credit" ? installments : undefined,
-        note: note.trim() || undefined,
-        items: lines,
-        draftId,
-      });
+      const order = await api.createAdminOrder(
+        {
+          customerId: customer.id,
+          addressId,
+          paymentMethod,
+          installments: paymentMethod === "credit" ? installments : undefined,
+          note: note.trim() || undefined,
+          items: lines,
+          draftId,
+        },
+        // Só usado se cair na fila (sem sinal): mostra de quem é e quanto vale enquanto não sobe.
+        { customerName: customer.businessName || customer.name, total: totals.total, itemCount: lines.length },
+      );
       if (!order) throw new Error("UNAUTHENTICATED");
       onSent(order);
     } catch (err) {
