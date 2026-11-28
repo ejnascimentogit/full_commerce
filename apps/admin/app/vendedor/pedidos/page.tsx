@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { OrderAuthorization, OrderStatus, SalesOrder } from "@ecommerce/types";
+import { OrderTimeline } from "@/components/forca-vendas/OrderTimeline";
 import { formatItemQuantity, ORDER_BLOCK_REASON_LABEL, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
@@ -264,10 +265,9 @@ function PedidosInner() {
             <li key={o.id}>
               <button
                 type="button"
-                onClick={() => {
-                  setOpenId(o.id);
-                  setTimelineOpen(false);
-                }}
+                // Toca no pedido -> vai direto para a ficha do cliente (cadastro, plano, endereço, rota, financeiro,
+                // pedidos com a linha do tempo de cada um) e, se estiver tudo certo, Iniciar pedido.
+                onClick={() => router.push(`/vendedor/clientes?cliente=${o.customerId}`)}
                 className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-slate-50"
               >
                 <span className="flex-1 min-w-0">
@@ -512,28 +512,9 @@ function PedidosInner() {
               {timelineOpen ? "▾ Ocultar linha do tempo" : "▸ Ver linha do tempo"}
             </button>
             {timelineOpen && (
-              <ol className="mt-2 border-l-2 border-slate-200 ml-2 space-y-3" aria-label="Linha do tempo do pedido">
-                {(open.status === "CANCELLED" ? (["CANCELLED"] as OrderStatus[]) : (["BLOCKED", ...STEPS_STATUS] as OrderStatus[]))
-                  .filter((st) => st !== "BLOCKED" || open.statusHistory.some((h) => h.status === "BLOCKED"))
-                  .map((st) => {
-                    const when = [...open.statusHistory].reverse().find((h) => h.status === st)?.changedAt;
-                    const current = open.status === st;
-                    return (
-                      <li key={st} className="relative pl-4">
-                        <span
-                          className={`absolute -left-[7px] top-1 w-3 h-3 rounded-full ${current ? "bg-brand-600 ring-4 ring-brand-100" : when ? "bg-brand-600" : "bg-slate-300"}`}
-                          aria-hidden
-                        />
-                        <p className={`text-sm ${current ? "font-semibold text-slate-900" : when ? "text-slate-800" : "text-slate-400"}`}>
-                          {ORDER_STATUS_LABEL[st]}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {when ? new Date(when).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "aguardando"}
-                        </p>
-                      </li>
-                    );
-                  })}
-              </ol>
+              <div className="mt-2">
+                <OrderTimeline order={open} />
+              </div>
             )}
             <p className="text-xs text-slate-500 mt-3">Pedido transmitido: alterações só pela empresa.</p>
             <div className="flex gap-2 mt-3">
