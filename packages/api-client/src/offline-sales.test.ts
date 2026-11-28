@@ -214,3 +214,16 @@ describe("status de retorno", () => {
     expect(draft?.data.returnIssues).toEqual([issue]);
   });
 });
+
+describe("bloqueio comercial", () => {
+  it("pedido da fila que caiu em autorização sai da fila (o servidor guardou)", async () => {
+    const { api, offlineApi } = setup();
+    api.setOnline(false);
+    await offlineApi.api.createAdminOrder(input());
+    api.setOnline(true);
+    api.createAdminOrder.mockImplementationOnce(() => Promise.resolve({ kind: "authorization", id: "a1", status: "pending", issues: [] } as never));
+    const result = await offlineApi.sync();
+    expect(result.sent).toBe(1);
+    expect(offlineApi.getState().queue).toEqual([]);
+  });
+});

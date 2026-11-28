@@ -27,6 +27,8 @@ import type {
   EcommerceType,
   Order,
   OrderDraft,
+  OrderAuthorization,
+  FinancialHoldOrder,
   OrderDraftData,
   OrderStatus,
   PaymentMethod,
@@ -315,7 +317,17 @@ export interface ApiClient {
   unpayReceivable(id: string): Promise<Receivable>;
   deleteReceivable(id: string): Promise<void>;
   /** Libera o pedido retido de cliente bloqueado (permissão financeiro.liberar). */
-  releaseOrder(id: string): Promise<Order>;
+  releaseOrder(id: string, note?: string): Promise<Order>;
+  /** Financeiro não libera: pedido fica parado, com a observação para o vendedor. */
+  rejectFinancialOrder(id: string, note: string): Promise<Order>;
+  /** Financeiro -> Liberação de pedidos. */
+  getFinancialHolds(status?: "pending" | "rejected" | "all"): Promise<FinancialHoldOrder[]>;
+  /** Pedidos -> Autorizações (bloqueio comercial; permissão pedidos.autorizar). */
+  getOrderAuthorizations(status?: "pending" | "approved" | "rejected" | "all"): Promise<OrderAuthorization[]>;
+  approveOrderAuthorization(id: string, note?: string): Promise<{ authorization: OrderAuthorization; order: Order }>;
+  rejectOrderAuthorization(id: string, note: string): Promise<{ authorization: OrderAuthorization }>;
+  /** App do vendedor: as autorizações dele (aguardando / autorizadas / não autorizadas). */
+  getSalesAuthorizations(): Promise<OrderAuthorization[]>;
   /** Últimos pedidos do cliente (aba Histórico da ficha) — só de cliente da carteira. */
   getSalesCustomerOrders(customerId: string): Promise<Order[]>;
   /** Produtos ativos com preço de tabela, promoção automática, estoque e faixa de preço (aba Produtos do pedido). */
@@ -324,7 +336,7 @@ export interface ApiClient {
   getSalesPricing(): Promise<SalesPricingSettings>;
   updateSalesPricing(patch: Partial<SalesPricingSettings>): Promise<SalesPricingSettings>;
   /** Envia o pedido em nome do cliente. O servidor confere carteira, plano de pagamento, faixa de preço e pedido mínimo. */
-  createAdminOrder(input: CreateAdminOrderInput): Promise<Order>;
+  createAdminOrder(input: CreateAdminOrderInput): Promise<Order | OrderAuthorization>;
   /** Rascunhos de pedido de quem está logado (ficam no servidor, abrem de qualquer aparelho). */
   getOrderDrafts(): Promise<OrderDraft[]>;
   saveOrderDraft(id: string, input: { customerId: string; data: OrderDraftData }): Promise<OrderDraft>;

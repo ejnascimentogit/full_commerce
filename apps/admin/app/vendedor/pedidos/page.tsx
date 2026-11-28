@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { OrderStatus, SalesOrder } from "@ecommerce/types";
+import type { OrderAuthorization, OrderStatus, SalesOrder } from "@ecommerce/types";
 import { formatItemQuantity, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
@@ -54,6 +54,9 @@ function PedidosInner() {
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(params.get("pedido"));
   const [returnId, setReturnId] = useState<string | null>(null);
+  const [authorizations, setAuthorizations] = useState<OrderAuthorization[]>([]);
+  const [authId, setAuthId] = useState<string | null>(null);
+  const openAuth = authorizations.find((a) => a.id === authId);
   const returned = queue.find((q) => q.id === returnId);
 
   // Recarrega quando a fila esvazia (pedido que estava no aparelho acabou de subir).
@@ -66,7 +69,15 @@ function PedidosInner() {
         setError(false);
       })
       .catch(() => setError(true));
-  }, [api, pendingCount]);
+    api
+      .getSalesAuthorizations()
+      .then((a) => setAuthorizations(a ?? []))
+      .catch(() => undefined);
+  }, [api, pendingCount, offlineState?.lastFullSyncAt]);
+  // Aguardando o comercial e não autorizados (últimos 15 dias) ficam no topo.
+  const recentAuth = authorizations.filter(
+    (a) => a.status === "pending" || (a.status === "rejected" && Date.now() - new Date(a.decidedAt ?? a.createdAt).getTime() < 15 * 86_400_000),
+  );
 
   const valid = (o: SalesOrder) => o.status !== "CANCELLED" && o.status !== "REFUNDED";
   const today = (orders ?? []).filter((o) => sameDay(o.createdAt) && valid(o));
@@ -182,6 +193,42 @@ function PedidosInner() {
         </section>
       )}
 
+      {recentAuth.length > 0 && (
+        <section className="mb-4">
+          <h2 className="text-sm font-semibold text-slate-700 mb-2">Bloqueio comercial (preço)</h2>
+          <ul className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+            {recentAuth.map((a) => {
+              const rejected = a.status === "rejected";
+              return (
+                <li key={a.id}>
+                  <button
+                    type="button"
+                    onClick={() => setAuthId(a.id)}
+                    className={`w-full text-left px-4 py-3 flex items-center gap-3 ${rejected ? "bg-red-50 border-l-4 border-red-500" : "bg-amber-50/50 border-l-4 border-amber-400"}`}
+                  >
+                    <span className={`text-lg leading-none shrink-0 ${rejected ? "text-red-600" : "text-amber-600"}`} aria-hidden>
+                      {rejected ? "⚠" : "⏳"}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm font-medium text-slate-900 truncate">{a.customerName ?? "Cliente"}</span>
+                      <span className={`block text-xs ${rejected ? "text-red-700 font-medium" : "text-amber-800"}`}>
+                        {rejected ? `Não autorizado: ${a.note ?? ""}` : "Aguardando autorização do supervisor/gerente"}
+                      </span>
+                    </span>
+                    <span className="text-right shrink-0">
+                      <span className="block text-sm font-semibold text-slate-900">{money(a.total)}</span>
+                      <span className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${rejected ? "bg-red-600 text-white" : "bg-amber-100 text-amber-800"}`}>
+                        {rejected ? "Retorno" : "Em autorização"}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {error ? (
         <p className="text-sm text-red-700 bg-red-50 rounded-lg p-3">
           Não deu para carregar os pedidos. Sem internet, a lista só aparece depois de abrir esta aba uma vez com sinal.
@@ -205,10 +252,18 @@ function PedidosInner() {
                   <span className="block text-sm font-semibold text-slate-900">{money(o.total)}</span>
                   <span
                     className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${
-                      o.financialHold ? "bg-amber-100 text-amber-800" : STATUS_TONE[o.status] ?? "bg-brand-50 text-brand-700"
+                      o.financialHold && o.financialStatus === "rejected"
+                        ? "bg-red-600 text-white"
+                        : o.financialHold
+                          ? "bg-amber-100 text-amber-800"
+                          : STATUS_TONE[o.status] ?? "bg-brand-50 text-brand-700"
                     }`}
                   >
-                    {o.financialHold ? "Aguardando financeiro" : ORDER_STATUS_LABEL[o.status]}
+                    {o.financialHold && o.financialStatus === "rejected"
+                      ? "⚠ Bloqueado no financeiro"
+                      : o.financialHold
+                        ? "Aguardando financeiro"
+                        : ORDER_STATUS_LABEL[o.status]}
                   </span>
                 </span>
               </button>
@@ -224,6 +279,63 @@ function PedidosInner() {
       >
         + Novo pedido
       </Link>
+
+      {openAuth && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end" onClick={() => setAuthId(null)}>
+          <div
+            className="bg-white w-full max-h-[85vh] overflow-y-auto rounded-t-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="Bloqueio comercial"
+          >
+            <p className={`text-xs font-semibold uppercase tracking-wide ${openAuth.status === "rejected" ? "text-red-600" : "text-amber-700"}`}>
+              {openAuth.status === "rejected" ? "⚠ Status de retorno: não autorizado" : "⏳ Aguardando autorização do comercial"}
+            </p>
+            <h2 className="text-lg font-semibold text-slate-900">{openAuth.customerName ?? "Cliente"}</h2>
+            {openAuth.status === "rejected" ? (
+              <div className="bg-red-50 border border-red-300 rounded-lg p-3 mt-2 text-sm text-red-800">
+                <p className="font-semibold">O pedido não foi aceito.</p>
+                <p className="text-xs mt-1">
+                  Observação de {openAuth.decidedBy ?? "quem analisou"}: {openAuth.note}
+                </p>
+                <p className="text-xs mt-1">Por favor, edite o pedido e transmita de novo.</p>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-600 mt-1">O preço está fora da faixa ou diferente do preço da empresa. O supervisor ou o gerente vai autorizar ou não.</p>
+            )}
+            <ul className="mt-3 space-y-2">
+              {openAuth.issues.map((i) => (
+                <li key={i.productId} className="border border-slate-200 rounded-lg p-3 text-sm">
+                  <p className="font-semibold text-slate-900">
+                    {i.sku ? `Cód. ${i.sku} · ` : ""}
+                    {i.name}
+                  </p>
+                  <p className="text-xs text-slate-600">{i.message}</p>
+                  {i.companyPrice != null && (
+                    <p className="text-xs mt-1">
+                      Empresa <strong>{money(i.companyPrice)}</strong> · Pedido <strong className="text-red-700">{i.sentPrice != null ? money(i.sentPrice) : "—"}</strong>
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="flex gap-2 mt-5">
+              <button type="button" onClick={() => setAuthId(null)} className="border border-slate-300 text-slate-600 text-sm rounded-md px-4 py-2.5">
+                Fechar
+              </button>
+              {openAuth.status === "rejected" && (
+                <button
+                  type="button"
+                  onClick={() => router.push(`/vendedor/clientes?rascunho=${openAuth.id}`)}
+                  className="flex-1 bg-brand-600 text-white text-sm font-semibold rounded-md py-2.5"
+                >
+                  Editar pedido
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {returned && offline && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end" onClick={() => setReturnId(null)}>
@@ -309,6 +421,20 @@ function PedidosInner() {
                 {ORDER_STATUS_LABEL[open.status]}
               </span>
             </div>
+            {open.financialHold && (
+              <div
+                className={`mt-3 rounded-lg p-3 text-sm ${open.financialStatus === "rejected" ? "bg-red-50 border border-red-300 text-red-800" : "bg-amber-50 border border-amber-200 text-amber-800"}`}
+              >
+                {open.financialStatus === "rejected" ? (
+                  <>
+                    <p className="font-semibold">⚠ Bloqueado no financeiro: o pedido não vai seguir para entrega.</p>
+                    {open.financialNote && <p className="text-xs mt-1">Observação do financeiro: {open.financialNote}</p>}
+                  </>
+                ) : (
+                  <p>⏳ Aguardando liberação do financeiro (cliente com título vencido).</p>
+                )}
+              </div>
+            )}
             <ul className="mt-4 divide-y divide-slate-100 border-y border-slate-100">
               {open.items.map((i) => (
                 <li key={i.productId} className="py-2.5 flex gap-3 text-sm">

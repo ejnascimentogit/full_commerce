@@ -165,17 +165,18 @@ export function salesOrderAlerts(input: SalesAlertInput): SalesAlert[] {
     const range = salesPriceRange(product);
     const price = lineNetPrice(product, line);
     if (price < range.min) {
+      // Bloqueio comercial: dá pra enviar, mas o pedido fica aguardando a autorização do supervisor/gerente.
       alerts.push({
-        level: "error",
+        level: "warning",
         code: "PRICE_BELOW_MIN",
-        message: `${product.name}: desconto acima do máximo (${product.priceLimits.maxDiscountPercent}%). Preço mínimo ${brl(range.min)}.`,
+        message: `${product.name}: desconto acima do máximo (${product.priceLimits.maxDiscountPercent}%, mínimo ${brl(range.min)}). O pedido vai para autorização do comercial.`,
         productId: product.id,
       });
     } else if (price > range.max) {
       alerts.push({
-        level: "error",
+        level: "warning",
         code: "PRICE_ABOVE_MAX",
-        message: `${product.name}: acréscimo acima do máximo (${product.priceLimits.maxSurchargePercent}%). Preço máximo ${brl(range.max)}.`,
+        message: `${product.name}: acréscimo acima do máximo (${product.priceLimits.maxSurchargePercent}%, máximo ${brl(range.max)}). O pedido vai para autorização do comercial.`,
         productId: product.id,
       });
     }

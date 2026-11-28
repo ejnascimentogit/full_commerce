@@ -20,6 +20,7 @@ import {
   salesPriceRange,
   salesOrderTotals,
   userCan,
+  type QueuedResult,
 } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { Card, defaultAddressId, planLabel, Tabs } from "./shared";
@@ -84,7 +85,7 @@ export function PedidoEditor({
   draft?: OrderDraft;
   /** Cliente com título vencido (e a empresa aceita pedido assim): avisa que o pedido fica aguardando o financeiro. */
   financeBlocked?: boolean;
-  onSent: (order: Order) => void;
+  onSent: (order: QueuedResult) => void;
   onBack: () => void;
   onDraftSaved: (draft: OrderDraft) => void;
 }) {
@@ -268,7 +269,7 @@ export function PedidoEditor({
         <div className="bg-red-50 border border-red-300 rounded-lg p-3 mb-3 text-sm">
           <p className="font-semibold text-red-800">⚠️ Status de retorno: pedido não sincronizado</p>
           <p className="text-xs text-red-700 mb-2">Por favor, edite o pedido e transmita de novo.</p>
-          {returnMessage && !issues.length && <p className="text-xs text-red-800">{SERVER_ERRORS[returnMessage] ?? returnMessage}</p>}
+          {returnMessage && <p className="text-xs text-red-800 font-medium mb-2">{SERVER_ERRORS[returnMessage] ?? returnMessage}</p>}
           <ul className="space-y-2">
             {issues.map((i) => (
               <li key={i.productId} className="bg-white border border-red-200 rounded-md p-2">
@@ -677,7 +678,8 @@ function ItemSheet({
     if (Number.isFinite(n)) setPrice(netUnitPrice(base, n).toFixed(2).replace(".", ","));
   }
 
-  const canSave = validQty && validPrice && !aboveTable && !belowLimit;
+  // Fora da faixa pode salvar: o pedido vai para a autorização do comercial (supervisor/gerente/diretor).
+  const canSave = validQty && validPrice;
   function save(e?: React.FormEvent) {
     e?.preventDefault();
     if (!canSave) return;
@@ -744,7 +746,7 @@ function ItemSheet({
               onChange={(e) => changePrice(e.target.value)}
               onFocus={selectAll}
               disabled={!canEditPrice}
-              className={`w-full border rounded-md px-3 py-2.5 text-base disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${aboveTable || belowLimit ? "border-red-500" : "border-slate-300"}`}
+              className={`w-full border rounded-md px-3 py-2.5 text-base disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${aboveTable || belowLimit ? "border-amber-500" : "border-slate-300"}`}
             />
           </div>
           <div className="col-span-2">
@@ -758,17 +760,17 @@ function ItemSheet({
               onChange={(e) => changePct(e.target.value)}
               onFocus={selectAll}
               disabled={!canEditPrice}
-              className={`w-full border rounded-md px-3 py-2.5 text-base disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${aboveTable || belowLimit ? "border-red-500" : "border-slate-300"}`}
+              className={`w-full border rounded-md px-3 py-2.5 text-base disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${aboveTable || belowLimit ? "border-amber-500" : "border-slate-300"}`}
             />
           </div>
         </div>
-        <p className={`text-xs mt-1 ${aboveTable || belowLimit ? "text-red-600" : "text-slate-500"}`}>
+        <p className={`text-xs mt-1 ${aboveTable || belowLimit ? "text-amber-700" : "text-slate-500"}`}>
           {!canEditPrice
             ? "🔒 Preço travado na tabela: a faixa de desconto/acréscimo está em 0%. O administrador libera em Configurações → Força de vendas (ou no cadastro do produto)."
             : aboveTable
-              ? `Acréscimo acima do máximo (${limits.maxSurchargePercent}%). Preço máximo ${money(maxPrice)}.`
+              ? `⚠ Acréscimo acima do máximo (${limits.maxSurchargePercent}%, máximo ${money(maxPrice)}): o pedido vai para autorização do comercial.`
               : belowLimit
-                ? `Desconto acima do máximo (${limits.maxDiscountPercent}%). Preço mínimo ${money(minPrice)}.`
+                ? `⚠ Desconto acima do máximo (${limits.maxDiscountPercent}%, mínimo ${money(minPrice)}): o pedido vai para autorização do comercial.`
                 : `Faixa permitida: ${money(minPrice)} a ${money(maxPrice)} (desconto até ${limits.maxDiscountPercent}% · acréscimo até ${limits.maxSurchargePercent}%).`}
         </p>
 

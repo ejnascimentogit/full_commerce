@@ -572,6 +572,9 @@ function mapOrder(o: Record<string, unknown>, items: Record<string, unknown>[], 
     sellerName: o.seller_name ?? undefined,
     note: o.note ?? undefined,
     financialHold: o.financial_hold ? true : undefined,
+    financialStatus: o.financial_status ?? undefined,
+    financialNote: o.financial_note ?? undefined,
+    commercialAuthorizedBy: o.commercial_authorized_by ?? undefined,
     financialReleasedAt: o.financial_released_at ?? undefined,
     financialReleasedBy: o.financial_released_by ?? undefined,
     itemAdjustments: adjustments.map((a) => ({
@@ -2291,12 +2294,81 @@ async function orderByClientRequestId(companyId: string, clientRequestId: unknow
   return mapOrder({ ...data, order_status_history: history }, items ?? [], []);
 }
 
+// Bloqueio comercial: estes problemas de preço não recusam o pedido; ele vai pra autorização do supervisor/gerente.
+const COMMERCIAL_ISSUES = new Set(["PRICE_CHANGED", "PRICE_BELOW_MIN", "PRICE_ABOVE_MAX"]);
+
+function mapAuthorization(a: Row, names: Map<string, Row> = new Map()) {
+  const input = (a.input ?? {}) as Record<string, unknown>;
+  const lines = (Array.isArray(input.items) ? input.items : []) as Record<string, unknown>[];
+  return {
+    kind: "authorization" as const,
+    id: a.id,
+    status: a.status,
+    customerId: a.customer_id,
+    customerName: a.customer_name ?? undefined,
+    sellerAdminId: a.seller_admin_id,
+    sellerName: a.seller_name ?? undefined,
+    total: Number(a.total ?? 0),
+    issues: a.issues ?? [],
+    note: a.note ?? undefined,
+    decidedBy: a.decided_by ?? undefined,
+    decidedAt: a.decided_at ?? undefined,
+    orderId: a.order_id ?? undefined,
+    createdAt: a.created_at,
+    paymentMethod: input.paymentMethod,
+    installments: input.installments ?? undefined,
+    orderNote: input.note ?? undefined,
+    items: lines.map((l) => {
+      const p = names.get(l.productId as string);
+      return {
+        productId: l.productId,
+        sku: p?.sku ?? undefined,
+        name: p?.name ?? "Produto",
+        quantity: Number(l.quantity),
+        unitPrice: l.unitPrice != null ? Number(l.unitPrice) : undefined,
+        discountPercent: l.discountPercent != null ? Number(l.discountPercent) : undefined,
+      };
+    }),
+  };
+}
+
+async function authorizationByClientRequestId(companyId: string, clientRequestId: unknown) {
+  if (typeof clientRequestId !== "string" || !/^[0-9a-f-]{36}$/i.test(clientRequestId)) return null;
+  const { data } = await eco().from("order_authorizations").select("*").eq("company_id", companyId).eq("client_request_id", clientRequestId).maybeSingle();
+  return data ? mapAuthorization(data) : null;
+}
+
+async function adminRowById(id: string) {
+  const { data } = await eco().from("admin_users").select("*").eq("id", id).maybeSingle();
+  if (!data) return null;
+  if (data.role === "staff" && data.profile_id) {
+    const { data: profile, error } = await eco().from("access_profiles").select("*").eq("id", data.profile_id).maybeSingle();
+    data.profile_permissions = error ? [] : profilePermissionList(profile);
+  }
+  return data;
+}
+
 app.post("/admin/orders", async (c) => {
   const admin = await requirePerm(c, "pedidos.criar");
   const input = await c.req.json();
+  const result = await createSalesOrder(admin, input, {});
+  return "authorization" in result ? c.json({ authorization: result.authorization }, 202) : c.json(result.order);
+});
+
+// Grava o pedido do vendedor. Com preço fora da faixa ou divergente (bloqueio comercial) e sem autorização, NÃO grava o
+// pedido: cria a autorização pendente. `authorizedBy` = quem autorizou o preço (aprovação na tela Autorizações).
+async function createSalesOrder(
+  admin: Row,
+  input: Record<string, any>,
+  opts: { authorizedBy?: string },
+): Promise<{ order: unknown } | { authorization: ReturnType<typeof mapAuthorization> }> {
   const companyId = admin.company_id as string;
   const already = await orderByClientRequestId(companyId, input.clientRequestId);
-  if (already) return c.json(already);
+  if (already) return { order: already };
+  if (!opts.authorizedBy) {
+    const pending = await authorizationByClientRequestId(companyId, input.clientRequestId);
+    if (pending) return { authorization: pending };
+  }
 
   const { data: customer } = await eco().from("customers").select("*").eq("id", input.customerId).eq("company_id", companyId).maybeSingle();
   if (!customer || !inPortfolio(customer, await salesPortfolio(admin))) throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Cliente fora da sua carteira.");
@@ -2396,17 +2468,15 @@ app.post("/admin/orders", async (c) => {
       return [];
     }
     // Preço de tabela mudou na empresa desde que o vendedor sincronizou (pedido feito sem sinal): volta pra ele rever.
-    if (i.listPriceSeen != null && Math.abs(r2(Number(i.listPriceSeen)) - listPrice) >= 0.01) {
-      issues.push({ ...issueBase, code: "PRICE_CHANGED", message: `Preço divergente: na empresa está ${listPrice.toFixed(2)}, no pedido ${unitPrice.toFixed(2)}.` });
-      return [];
-    }
-    if (unitPrice < minPrice) {
-      issues.push({ ...issueBase, code: "PRICE_BELOW_MIN", message: `Desconto acima do máximo (${limits.maxDiscountPercent}%). Preço mínimo ${minPrice.toFixed(2)}.` });
-      return [];
-    }
-    if (unitPrice > maxPrice) {
-      issues.push({ ...issueBase, code: "PRICE_ABOVE_MAX", message: `Acréscimo acima do máximo (${limits.maxSurchargePercent}%). Preço máximo ${maxPrice.toFixed(2)}.` });
-      return [];
+    // Bloqueio comercial (só quando ainda não foi autorizado): o item segue no cálculo, e o pedido vai pra autorização.
+    if (!opts.authorizedBy) {
+      if (i.listPriceSeen != null && Math.abs(r2(Number(i.listPriceSeen)) - listPrice) >= 0.01) {
+        issues.push({ ...issueBase, code: "PRICE_CHANGED", message: `Preço divergente: na empresa está ${listPrice.toFixed(2).replace(".", ",")}, no pedido ${unitPrice.toFixed(2).replace(".", ",")}.` });
+      } else if (unitPrice < minPrice) {
+        issues.push({ ...issueBase, code: "PRICE_BELOW_MIN", message: `Desconto acima do máximo (${limits.maxDiscountPercent}%). Preço mínimo ${minPrice.toFixed(2).replace(".", ",")}.` });
+      } else if (unitPrice > maxPrice) {
+        issues.push({ ...issueBase, code: "PRICE_ABOVE_MAX", message: `Acréscimo acima do máximo (${limits.maxSurchargePercent}%). Preço máximo ${maxPrice.toFixed(2).replace(".", ",")}.` });
+      }
     }
     const discountPercent = listPrice > 0 ? Math.round((1 - unitPrice / listPrice) * 10000) / 100 : 0;
     const estimatedSubtotal = product.is_variable_weight
@@ -2422,12 +2492,43 @@ app.post("/admin/orders", async (c) => {
       },
     ];
   });
-  if (issues.length) {
+  // Problema que só o vendedor resolve (produto inativo, quantidade/preço inválido): recusa e volta no status de retorno.
+  if (issues.some((i) => !COMMERCIAL_ISSUES.has(i.code))) {
     // Código do 1º problema (compatível com quem só lê o código) + a lista completa em details.
     throw new ApiError(422, issues.length === 1 ? issues[0].code : "ORDER_ITEMS_REJECTED", "Pedido não sincronizado: revise os itens.", { issues });
   }
   const subtotal = Math.round(items.reduce((sum: number, i: { estimated_subtotal: number }) => sum + i.estimated_subtotal, 0) * 100) / 100;
   const { discount, shipping, total } = await calculateOrderTotals(companyId, customer.document_type as string, subtotal, null, []);
+
+  // Bloqueio comercial: o pedido não entra; fica aguardando a autorização do supervisor/gerente/diretor.
+  if (issues.length) {
+    const clientRequestId = typeof input.clientRequestId === "string" && /^[0-9a-f-]{36}$/i.test(input.clientRequestId) ? input.clientRequestId : null;
+    const { draftId: _draft, ...stored } = input;
+    const { data: row, error } = await eco()
+      .from("order_authorizations")
+      .insert({
+        company_id: companyId,
+        seller_admin_id: admin.id,
+        seller_name: admin.name,
+        customer_id: customer.id,
+        customer_name: customer.business_name || customer.name,
+        input: stored,
+        issues,
+        total,
+        client_request_id: clientRequestId,
+      })
+      .select("*")
+      .single();
+    if (error) {
+      const existing = await authorizationByClientRequestId(companyId, clientRequestId);
+      if (existing) return { authorization: existing };
+      throw new ApiError(500, "DB_ERROR", error.message);
+    }
+    if (typeof input.draftId === "string" && input.draftId) {
+      await eco().from("order_drafts").delete().eq("id", input.draftId).eq("admin_id", admin.id as string);
+    }
+    return { authorization: mapAuthorization(row) };
+  }
 
   const order = await insertOrder({
     companyId,
@@ -2447,6 +2548,8 @@ app.post("/admin/orders", async (c) => {
       seller_admin_id: admin.id,
       seller_name: admin.name,
       financial_hold: finance.blocked,
+      financial_status: finance.blocked ? "pending" : null,
+      ...(opts.authorizedBy ? { commercial_authorized_by: opts.authorizedBy, commercial_authorized_at: new Date().toISOString() } : {}),
       note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 500) : null,
       ...(typeof input.clientRequestId === "string" && /^[0-9a-f-]{36}$/i.test(input.clientRequestId)
         ? { client_request_id: input.clientRequestId }
@@ -2458,7 +2561,7 @@ app.post("/admin/orders", async (c) => {
     if (existing) return { __existing: existing } as unknown as Record<string, unknown>;
     throw err;
   });
-  if ((order as { __existing?: unknown }).__existing) return c.json((order as { __existing: unknown }).__existing);
+  if ((order as { __existing?: unknown }).__existing) return { order: (order as { __existing: unknown }).__existing };
 
   // Rascunho que virou pedido sai da lista.
   if (typeof input.draftId === "string" && input.draftId) {
@@ -2467,7 +2570,111 @@ app.post("/admin/orders", async (c) => {
 
   const { data: fullItems } = await eco().from("order_items").select("*").eq("order_id", order.id);
   const { data: history } = await eco().from("order_status_history").select("*").eq("order_id", order.id);
-  return c.json(mapOrder({ ...order, order_status_history: history }, fullItems ?? [], []));
+  return { order: mapOrder({ ...order, order_status_history: history }, fullItems ?? [], []) };
+}
+
+// ---------- Autorização comercial (preço) ----------
+// Tela Pedidos -> Autorizações: pedidos do app com preço fora da faixa ou divergente. Autorizar = vira pedido (com os
+// preços do vendedor). Não autorizar = volta ao vendedor como rascunho, com a observação, pra ele editar e reenviar.
+
+async function productNames(companyId: string, rows: Row[]) {
+  const ids = [...new Set(rows.flatMap((a) => (((a.input as Row | null)?.items ?? []) as Row[]).map((l) => l.productId as string)))];
+  if (!ids.length) return new Map<string, Row>();
+  const { data } = await eco().from("products").select("id, sku, name").eq("company_id", companyId).in("id", ids);
+  return new Map((data ?? []).map((p) => [p.id as string, p]));
+}
+
+app.get("/admin/order-authorizations", async (c) => {
+  const admin = await requirePerm(c, "pedidos.autorizar");
+  const status = c.req.query("status") ?? "pending";
+  let query = eco().from("order_authorizations").select("*").eq("company_id", admin.company_id).order("created_at", { ascending: false }).limit(300);
+  if (status !== "all") query = query.eq("status", status);
+  const { data, error } = await query;
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  const names = await productNames(admin.company_id as string, data ?? []);
+  return c.json((data ?? []).map((a) => mapAuthorization(a, names)));
+});
+
+async function pendingAuthorization(admin: Row, id: string) {
+  const { data } = await eco().from("order_authorizations").select("*").eq("id", id).eq("company_id", admin.company_id).maybeSingle();
+  if (!data) throw new ApiError(404, "NOT_FOUND");
+  if (data.status !== "pending") throw new ApiError(409, "ALREADY_DECIDED", "Esta autorização já foi decidida.");
+  return data;
+}
+
+app.post("/admin/order-authorizations/:id/approve", async (c) => {
+  const admin = await requirePerm(c, "pedidos.autorizar");
+  const body = await c.req.json().catch(() => ({}));
+  const auth = await pendingAuthorization(admin, c.req.param("id"));
+  const seller = await adminRowById(auth.seller_admin_id as string);
+  if (!seller) throw new ApiError(422, "SELLER_NOT_FOUND", "Vendedor do pedido não existe mais.");
+  const result = await createSalesOrder(seller, { ...(auth.input as Row), clientRequestId: auth.client_request_id ?? undefined }, { authorizedBy: admin.name as string });
+  if (!("order" in result)) throw new ApiError(500, "APPROVE_FAILED");
+  const order = result.order as { id: string };
+  const note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 500) : null;
+  const { data: row } = await eco()
+    .from("order_authorizations")
+    .update({ status: "approved", decided_by: admin.name, decided_at: new Date().toISOString(), order_id: order.id, note })
+    .eq("id", auth.id)
+    .select("*")
+    .single();
+  return c.json({ authorization: mapAuthorization(row ?? auth), order: result.order });
+});
+
+app.post("/admin/order-authorizations/:id/reject", async (c) => {
+  const admin = await requirePerm(c, "pedidos.autorizar");
+  const body = await c.req.json().catch(() => ({}));
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+  if (!note) throw new ApiError(422, "NOTE_REQUIRED", "Escreva a observação para o vendedor.");
+  const auth = await pendingAuthorization(admin, c.req.param("id"));
+  const { data: row, error } = await eco()
+    .from("order_authorizations")
+    .update({ status: "rejected", decided_by: admin.name, decided_at: new Date().toISOString(), note })
+    .eq("id", auth.id)
+    .eq("status", "pending")
+    .select("*")
+    .maybeSingle();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  if (!row) throw new ApiError(409, "ALREADY_DECIDED");
+  // Volta pro vendedor como rascunho (mesmo id da autorização), com os itens marcados e a observação.
+  const input = auth.input as Row;
+  await eco().from("order_drafts").upsert({
+    id: auth.id,
+    company_id: auth.company_id,
+    admin_id: auth.seller_admin_id,
+    customer_id: auth.customer_id,
+    data: {
+      addressId: input.addressId,
+      paymentMethod: input.paymentMethod,
+      installments: input.installments,
+      note: input.note,
+      items: ((input.items ?? []) as Row[]).map(({ listPriceSeen: _seen, ...l }) => l),
+      returnIssues: auth.issues ?? [],
+      returnMessage: `Não autorizado por ${admin.name}: ${note}`,
+    },
+    updated_at: new Date().toISOString(),
+  });
+  return c.json({ authorization: mapAuthorization(row) });
+});
+
+// App do vendedor: as autorizações dele (aguardando, autorizadas e não autorizadas dos últimos 60 dias).
+async function sellerAuthorizations(admin: Row) {
+  const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  const { data } = await eco()
+    .from("order_authorizations")
+    .select("*")
+    .eq("company_id", admin.company_id)
+    .eq("seller_admin_id", admin.id)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  const names = await productNames(admin.company_id as string, data ?? []);
+  return (data ?? []).map((a) => mapAuthorization(a, names));
+}
+
+app.get("/admin/sales/authorizations", async (c) => {
+  const admin = await requirePerm(c, "pedidos.criar");
+  return c.json(await sellerAuthorizations(admin));
 });
 
 // ---------- Contas a receber (títulos do cliente) ----------
@@ -2688,9 +2895,16 @@ app.get("/admin/sales/customers/:id/finance", async (c) => {
 // Libera o pedido retido (cliente bloqueado) pra seguir pra separação.
 app.post("/admin/orders/:id/release", async (c) => {
   const admin = await requirePerm(c, "financeiro.liberar");
+  const body = await c.req.json().catch(() => ({}));
   const { data: order, error } = await eco()
     .from("orders")
-    .update({ financial_hold: false, financial_released_at: new Date().toISOString(), financial_released_by: admin.name })
+    .update({
+      financial_hold: false,
+      financial_status: "released",
+      financial_note: typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 500) : null,
+      financial_released_at: new Date().toISOString(),
+      financial_released_by: admin.name,
+    })
     .eq("id", c.req.param("id"))
     .eq("company_id", admin.company_id)
     .eq("financial_hold", true)
@@ -2703,18 +2917,67 @@ app.post("/admin/orders/:id/release", async (c) => {
   return c.json(mapOrder({ ...order, order_status_history: history }, items ?? [], await fetchOrderAdjustments(order.id)));
 });
 
+// Financeiro não libera: o pedido continua no sistema, parado (não vai pra separação), e a observação vai pro vendedor.
+// Pode ser liberado depois (ex.: o cliente pagou).
+app.post("/admin/orders/:id/financial-reject", async (c) => {
+  const admin = await requirePerm(c, "financeiro.liberar");
+  const body = await c.req.json().catch(() => ({}));
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+  if (!note) throw new ApiError(422, "NOTE_REQUIRED", "Escreva a observação para o vendedor.");
+  const { data: order, error } = await eco()
+    .from("orders")
+    .update({ financial_status: "rejected", financial_note: note, financial_released_by: admin.name, financial_released_at: new Date().toISOString() })
+    .eq("id", c.req.param("id"))
+    .eq("company_id", admin.company_id)
+    .eq("financial_hold", true)
+    .select("*")
+    .maybeSingle();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  if (!order) throw new ApiError(404, "NOT_FOUND", "Pedido não está aguardando o financeiro.");
+  const { data: items } = await eco().from("order_items").select("*").eq("order_id", order.id);
+  const { data: history } = await eco().from("order_status_history").select("*").eq("order_id", order.id);
+  return c.json(mapOrder({ ...order, order_status_history: history }, items ?? [], await fetchOrderAdjustments(order.id)));
+});
+
+// Tela Financeiro -> Liberação de pedidos: pedidos retidos (cliente bloqueado), com a situação financeira do cliente.
+app.get("/admin/financial-holds", async (c) => {
+  const admin = await requirePerm(c, "financeiro.liberar");
+  const status = c.req.query("status") ?? "pending";
+  let query = eco()
+    .from("orders")
+    .select("*, customers(name, business_name)")
+    .eq("company_id", admin.company_id)
+    .eq("financial_hold", true)
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (status !== "all") query = query.eq("financial_status", status);
+  const { data, error } = await query;
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  const rows = data ?? [];
+  const customerIds = [...new Set(rows.map((o) => o.customer_id as string))];
+  const summaries = new Map(await Promise.all(customerIds.map(async (id) => [id, await customerFinanceSummary(admin.company_id as string, id)] as const)));
+  return c.json(
+    rows.map((o) => {
+      const { allowBlockedCustomerOrders: _a, ...summary } = summaries.get(o.customer_id as string) ?? ({} as Record<string, unknown>);
+      const cust = o.customers as Row | null;
+      return { ...mapOrder({ ...o, order_status_history: [] }, [], []), customerName: cust?.business_name || cust?.name, finance: summary };
+    }),
+  );
+});
+
 // App do vendedor -> botão Sincronizar: tudo que o vendedor precisa pra trabalhar sem internet, numa chamada só —
 // carteira (com endereços e bloqueio), produtos (preço, promoção, faixa, embalagem, estoque), pedidos dos últimos 90
 // dias, histórico e financeiro (títulos + situação) de CADA cliente da carteira, e os rascunhos. O app guarda isso no
 // banco do aparelho (IndexedDB) e usa quando estiver sem sinal.
 app.get("/admin/sales/sync", async (c) => {
   const admin = await requirePerm(c, "pedidos.criar");
-  const [customers, products, orders, { data: drafts }, { data: settingsRow }] = await Promise.all([
+  const [customers, products, orders, { data: drafts }, { data: settingsRow }, authorizations] = await Promise.all([
     salesCustomersData(admin),
     salesProductsData(admin),
     salesOrdersData(admin, { days: 180, limit: 1000 }),
     eco().from("order_drafts").select("*").eq("company_id", admin.company_id).eq("admin_id", admin.id).order("updated_at", { ascending: false }),
     eco().from("store_settings").select("allow_blocked_customer_orders").eq("company_id", admin.company_id).single(),
+    sellerAuthorizations(admin),
   ]);
   const ids = customers.map((cust) => cust.id as string);
 
@@ -2751,6 +3014,7 @@ app.get("/admin/sales/sync", async (c) => {
     products: products.map((p) => ({ ...p, photos: (p.photos as string[] | undefined)?.filter((u) => !u.startsWith("data:")).slice(0, 1) ?? [] })),
     orders: orders.slice(0, 150),
     drafts: (drafts ?? []).map(mapOrderDraft),
+    authorizations,
     finance,
     customerOrders,
   });

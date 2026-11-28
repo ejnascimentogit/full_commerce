@@ -10,7 +10,7 @@ import type {
   SalesProduct,
   StoreSettings,
 } from "@ecommerce/types";
-import { userCan, type QueuedResult } from "@ecommerce/api-client";
+import { isOrderAuthorization, userCan, type QueuedResult } from "@ecommerce/api-client";
 import { useSalesApi } from "./sales-api-context";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { money } from "@/lib/whatsapp";
@@ -172,7 +172,33 @@ export function NovoPedidoFlow({
             setStep({ kind: "enviado", order, customer: step.customer });
           }}
         />
-      ) : step.kind === "enviado" ? (
+      ) : step.kind === "enviado" && isOrderAuthorization(step.order) ? (
+        <div className="bg-white border border-amber-300 rounded-lg p-6 text-center">
+          <p className="text-4xl mb-2" aria-hidden>
+            ⏳
+          </p>
+          <h2 className="text-lg font-semibold text-slate-900">Pedido aguardando autorização do comercial</h2>
+          <p className="text-sm text-slate-600 mt-1">
+            {step.customer.name} · {money(step.order.total)}. Tem preço fora da faixa ou diferente do preço da empresa: o supervisor ou o
+            gerente vai autorizar ou não. A resposta aparece na aba Pedidos.
+          </p>
+          <ul className="text-xs text-left text-amber-800 bg-amber-50 rounded-md p-3 mt-3 space-y-1">
+            {step.order.issues.map((i) => (
+              <li key={i.productId}>
+                ⚠ {i.sku ? `Cód. ${i.sku} · ` : ""}
+                {i.name}: {i.message}
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => setStep({ kind: "clientes" })}
+            className="mt-5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2.5 rounded-md"
+          >
+            Novo pedido
+          </button>
+        </div>
+      ) : step.kind === "enviado" && !isOrderAuthorization(step.order) ? (
         <div className="bg-white border border-slate-200 rounded-lg p-6 text-center">
           {step.order.financialHold && !holdSeen && (
             <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">

@@ -31,6 +31,8 @@ import type {
   Customer,
   CustomerFinance,
   OrderIssue,
+  OrderAuthorization,
+  FinancialHoldOrder,
   SalesSnapshot,
   Receivable,
   ReceivableInput,
@@ -891,11 +893,11 @@ export const mockApiClient: ApiClient = {
     deleteReceivableStore(id);
   },
 
-  async releaseOrder(id: string): Promise<Order> {
+  async releaseOrder(id: string, note?: string): Promise<Order> {
     await delay();
     const order = findOrderById(id);
     if (!order?.financialHold) throw new Error("NOT_FOUND");
-    return replaceOrder({ ...order, financialHold: undefined, financialReleasedAt: new Date().toISOString(), financialReleasedBy: mockCurrentAdmin().name });
+    return replaceOrder({ ...order, financialHold: undefined, financialStatus: "released", financialNote: note?.trim() || undefined, financialReleasedAt: new Date().toISOString(), financialReleasedBy: mockCurrentAdmin().name });
   },
 
   async getSalesOrders(): Promise<SalesOrder[]> {
@@ -943,87 +945,75 @@ export const mockApiClient: ApiClient = {
     return next;
   },
 
-  async createAdminOrder(input: CreateAdminOrderInput): Promise<Order> {
+  async createAdminOrder(input: CreateAdminOrderInput): Promise<Order | OrderAuthorization> {
     await delay(400);
     const admin = mockCurrentAdmin();
-    const customer = findCustomerById(input.customerId);
-    if (!customer) throw new Error("CUSTOMER_NOT_FOUND");
-    const address = customer.addresses.find((a) => a.id === input.addressId);
-    if (!address) throw new Error("ADDRESS_NOT_FOUND");
-    if (!input.items.length) throw new Error("EMPTY_ORDER");
-    const finance = receivablesSummary(
-      listReceivablesStore().filter((r) => r.customerId === customer.id),
-      todayInSaoPaulo(),
-    );
-    if (finance.blocked && !readSalesPricing().allowBlockedCustomerOrders) throw new Error("CUSTOMER_BLOCKED");
-    // Status de retorno: confere todos os itens e devolve as divergências juntas (igual ao servidor).
-    const issues: OrderIssue[] = [];
-    const items: OrderItem[] = input.items.flatMap((line) => {
-      const product = findProductById(line.productId);
-      if (!product || product.status !== "active") {
-        issues.push({ productId: line.productId, sku: product?.sku, name: product?.name ?? "Produto", code: "PRODUCT_NOT_FOUND", message: "Produto inativo ou fora de linha. Tire do pedido." });
-        return [];
-      }
-      const sales = { listPrice: unitPriceOf(product), priceLimits: mockPriceLimits(product) };
-      const range = salesPriceRange(sales);
-      const listPrice = range.base;
-      const unitPrice = lineNetPrice(sales, line);
-      const issueBase = { productId: product.id, sku: product.sku, name: product.name, sentPrice: unitPrice, companyPrice: listPrice, minPrice: range.min, maxPrice: range.max };
-      if (line.listPriceSeen != null && Math.abs(Math.round(line.listPriceSeen * 100) / 100 - listPrice) >= 0.01) {
-        issues.push({ ...issueBase, code: "PRICE_CHANGED", message: `Preço divergente: na empresa está ${listPrice.toFixed(2)}, no pedido ${unitPrice.toFixed(2)}.` });
-        return [];
-      }
-      if (unitPrice < range.min) {
-        issues.push({ ...issueBase, code: "PRICE_BELOW_MIN", message: `Desconto acima do máximo. Preço mínimo ${range.min.toFixed(2)}.` });
-        return [];
-      }
-      if (unitPrice > range.max) {
-        issues.push({ ...issueBase, code: "PRICE_ABOVE_MAX", message: `Acréscimo acima do máximo. Preço máximo ${range.max.toFixed(2)}.` });
-        return [];
-      }
-      const discountPercent = lineDiscountPercent(sales, line);
-      const weight = product.isVariableWeight ? product.avgWeight ?? 1 : packSizeOf(product);
-      return [
-        {
-          ...buildOrderItem(product, line.quantity),
-          unitPrice,
-          estimatedSubtotal: Math.round(unitPrice * weight * line.quantity * 100) / 100,
-          listPrice,
-          discountPercent: discountPercent || undefined,
-        },
-      ];
-    });
-    if (issues.length) {
-      throw Object.assign(new Error(issues.length === 1 ? issues[0].code : "ORDER_ITEMS_REJECTED"), { details: { issues } });
-    }
-    const subtotal = items.reduce((sum, i) => sum + i.estimatedSubtotal, 0);
-    const settings = getSettings();
-    if (settings.minOrderValue && subtotal < settings.minOrderValue) throw new Error("BELOW_MIN_ORDER_VALUE");
-    const totals = calculateOrderTotals(items, calculateShipping(customer, settings));
-    const now = new Date().toISOString();
-    const order = saveOrder({
-      id: `order-${Date.now()}`,
-      orderNumber: nextOrderNumber(),
-      customerId: customer.id,
-      items,
-      shippingAddress: address,
-      regionId: customer.regionId,
+    return mockCreateSalesOrder(input, { sellerId: admin.id, sellerName: admin.name });
+  },
+
+  async getOrderAuthorizations(status = "pending"): Promise<OrderAuthorization[]> {
+    await delay();
+    return listAuthorizations().filter((a) => status === "all" || a.status === status);
+  },
+
+  async approveOrderAuthorization(id: string, note?: string) {
+    await delay(300);
+    const auth = listAuthorizations().find((a) => a.id === id);
+    if (!auth) throw new Error("NOT_FOUND");
+    if (auth.status !== "pending") throw new Error("ALREADY_DECIDED");
+    const who = mockCurrentAdmin().name;
+    const order = (await mockCreateSalesOrder(authorizationInputs()[id], { sellerId: auth.sellerAdminId, sellerName: auth.sellerName ?? "", authorizedBy: who })) as Order;
+    const next = saveAuthorization({ ...auth, status: "approved", decidedBy: who, decidedAt: new Date().toISOString(), orderId: order.id, note: note?.trim() || undefined });
+    return { authorization: next, order };
+  },
+
+  async rejectOrderAuthorization(id: string, note: string) {
+    await delay(300);
+    if (!note?.trim()) throw new Error("NOTE_REQUIRED");
+    const auth = listAuthorizations().find((a) => a.id === id);
+    if (!auth) throw new Error("NOT_FOUND");
+    if (auth.status !== "pending") throw new Error("ALREADY_DECIDED");
+    const who = mockCurrentAdmin().name;
+    const next = saveAuthorization({ ...auth, status: "rejected", decidedBy: who, decidedAt: new Date().toISOString(), note: note.trim() });
+    const input = authorizationInputs()[id];
+    saveDraftStore(auth.sellerAdminId, id, auth.customerId, {
+      addressId: input.addressId,
       paymentMethod: input.paymentMethod,
-      installments: input.paymentMethod === "credit" ? input.installments : undefined,
-      ...totals,
-      status: "PAID",
-      statusHistory: [
-        { status: "PENDING", changedAt: now },
-        { status: "PAID", changedAt: now },
-      ],
-      createdAt: now,
-      origin: "painel",
-      sellerName: admin.name,
+      installments: input.installments,
       note: input.note,
-      financialHold: finance.blocked || undefined,
+      items: input.items.map(({ listPriceSeen: _seen, ...l }) => l),
+      returnIssues: auth.issues,
+      returnMessage: `Não autorizado por ${who}: ${note.trim()}`,
     });
-    if (input.draftId) deleteDraftStore(admin.id, input.draftId);
-    return order;
+    return { authorization: next };
+  },
+
+  async getSalesAuthorizations(): Promise<OrderAuthorization[]> {
+    await delay();
+    const admin = mockCurrentAdmin();
+    return listAuthorizations().filter((a) => a.sellerAdminId === admin.id);
+  },
+
+  async rejectFinancialOrder(id: string, note: string): Promise<Order> {
+    await delay();
+    if (!note?.trim()) throw new Error("NOTE_REQUIRED");
+    const order = findOrderById(id);
+    if (!order?.financialHold) throw new Error("NOT_FOUND");
+    return replaceOrder({ ...order, financialStatus: "rejected", financialNote: note.trim(), financialReleasedBy: mockCurrentAdmin().name, financialReleasedAt: new Date().toISOString() });
+  },
+
+  async getFinancialHolds(status = "pending"): Promise<FinancialHoldOrder[]> {
+    await delay();
+    const today = todayInSaoPaulo();
+    const customers = new Map(listCustomers().map((c) => [c.id, c]));
+    return findAllOrders()
+      .filter((o) => o.financialHold && (status === "all" || (o.financialStatus ?? "pending") === status))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((o) => {
+        const c = customers.get(o.customerId);
+        const finance = receivablesSummary(listReceivablesStore().filter((r) => r.customerId === o.customerId), today);
+        return { ...o, customerName: c?.businessName || c?.name, finance };
+      });
   },
 
   async getOrderDrafts(): Promise<OrderDraft[]> {
@@ -1148,3 +1138,150 @@ export const mockApiClient: ApiClient = {
 };
 
 export { packageLabels } from "./data";
+
+// Pedido do vendedor (mesma regra do servidor): problema de item recusa (status de retorno); preço fora da faixa ou
+// divergente vira autorização pendente (bloqueio comercial) até alguém autorizar.
+async function mockCreateSalesOrder(
+  input: CreateAdminOrderInput,
+  opts: { sellerId: string; sellerName: string; authorizedBy?: string },
+): Promise<Order | OrderAuthorization> {
+    const admin = { id: opts.sellerId, name: opts.sellerName };
+    if (input.clientRequestId && !opts.authorizedBy) {
+      const pending = listAuthorizations().find((a) => authorizationInputs()[a.id]?.clientRequestId === input.clientRequestId);
+      if (pending) return pending;
+    }
+    const customer = findCustomerById(input.customerId);
+    if (!customer) throw new Error("CUSTOMER_NOT_FOUND");
+    const address = customer.addresses.find((a) => a.id === input.addressId);
+    if (!address) throw new Error("ADDRESS_NOT_FOUND");
+    if (!input.items.length) throw new Error("EMPTY_ORDER");
+    const finance = receivablesSummary(
+      listReceivablesStore().filter((r) => r.customerId === customer.id),
+      todayInSaoPaulo(),
+    );
+    if (finance.blocked && !readSalesPricing().allowBlockedCustomerOrders) throw new Error("CUSTOMER_BLOCKED");
+    // Status de retorno: confere todos os itens e devolve as divergências juntas (igual ao servidor).
+    const issues: OrderIssue[] = [];
+    const items: OrderItem[] = input.items.flatMap((line) => {
+      const product = findProductById(line.productId);
+      if (!product || product.status !== "active") {
+        issues.push({ productId: line.productId, sku: product?.sku, name: product?.name ?? "Produto", code: "PRODUCT_NOT_FOUND", message: "Produto inativo ou fora de linha. Tire do pedido." });
+        return [];
+      }
+      const sales = { listPrice: unitPriceOf(product), priceLimits: mockPriceLimits(product) };
+      const range = salesPriceRange(sales);
+      const listPrice = range.base;
+      const unitPrice = lineNetPrice(sales, line);
+      const issueBase = { productId: product.id, sku: product.sku, name: product.name, sentPrice: unitPrice, companyPrice: listPrice, minPrice: range.min, maxPrice: range.max };
+      if (!opts.authorizedBy) {
+        if (line.listPriceSeen != null && Math.abs(Math.round(line.listPriceSeen * 100) / 100 - listPrice) >= 0.01) {
+          issues.push({ ...issueBase, code: "PRICE_CHANGED", message: `Preço divergente: na empresa está ${listPrice.toFixed(2).replace(".", ",")}, no pedido ${unitPrice.toFixed(2).replace(".", ",")}.` });
+        } else if (unitPrice < range.min) {
+          issues.push({ ...issueBase, code: "PRICE_BELOW_MIN", message: `Desconto acima do máximo. Preço mínimo ${range.min.toFixed(2).replace(".", ",")}.` });
+        } else if (unitPrice > range.max) {
+          issues.push({ ...issueBase, code: "PRICE_ABOVE_MAX", message: `Acréscimo acima do máximo. Preço máximo ${range.max.toFixed(2).replace(".", ",")}.` });
+        }
+      }
+      const discountPercent = lineDiscountPercent(sales, line);
+      const weight = product.isVariableWeight ? product.avgWeight ?? 1 : packSizeOf(product);
+      return [
+        {
+          ...buildOrderItem(product, line.quantity),
+          unitPrice,
+          estimatedSubtotal: Math.round(unitPrice * weight * line.quantity * 100) / 100,
+          listPrice,
+          discountPercent: discountPercent || undefined,
+        },
+      ];
+    });
+    if (issues.some((i) => !COMMERCIAL_ISSUES.has(i.code))) {
+      throw Object.assign(new Error(issues.length === 1 ? issues[0].code : "ORDER_ITEMS_REJECTED"), { details: { issues } });
+    }
+    const subtotal = items.reduce((sum, i) => sum + i.estimatedSubtotal, 0);
+    const settings = getSettings();
+    if (settings.minOrderValue && subtotal < settings.minOrderValue) throw new Error("BELOW_MIN_ORDER_VALUE");
+    const totals = calculateOrderTotals(items, calculateShipping(customer, settings));
+    if (issues.length) {
+      const id = `auth-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const { draftId: _d, ...stored } = input;
+      authorizationInputsSave(id, stored);
+      const auth = saveAuthorization({
+        kind: "authorization",
+        id,
+        status: "pending",
+        customerId: customer.id,
+        customerName: customer.businessName || customer.name,
+        sellerAdminId: admin.id,
+        sellerName: admin.name,
+        total: totals.total,
+        issues,
+        createdAt: new Date().toISOString(),
+        paymentMethod: input.paymentMethod,
+        installments: input.installments,
+        orderNote: input.note,
+        items: input.items.map((l) => {
+          const p = findProductById(l.productId);
+          return { productId: l.productId, sku: p?.sku, name: p?.name ?? "Produto", quantity: l.quantity, unitPrice: l.unitPrice, discountPercent: l.discountPercent };
+        }),
+      });
+      if (input.draftId) deleteDraftStore(admin.id, input.draftId);
+      return auth;
+    }
+    const now = new Date().toISOString();
+    const order = saveOrder({
+      id: `order-${Date.now()}`,
+      orderNumber: nextOrderNumber(),
+      customerId: customer.id,
+      items,
+      shippingAddress: address,
+      regionId: customer.regionId,
+      paymentMethod: input.paymentMethod,
+      installments: input.paymentMethod === "credit" ? input.installments : undefined,
+      ...totals,
+      status: "PAID",
+      statusHistory: [
+        { status: "PENDING", changedAt: now },
+        { status: "PAID", changedAt: now },
+      ],
+      createdAt: now,
+      origin: "painel",
+      sellerName: admin.name,
+      note: input.note,
+      financialHold: finance.blocked || undefined,
+      financialStatus: finance.blocked ? "pending" : undefined,
+      commercialAuthorizedBy: opts.authorizedBy,
+    });
+    if (input.draftId) deleteDraftStore(admin.id, input.draftId);
+    return order;
+}
+
+
+const COMMERCIAL_ISSUES = new Set(["PRICE_CHANGED", "PRICE_BELOW_MIN", "PRICE_ABOVE_MAX"]);
+const AUTH_KEY = "ecommerce.mock.orderAuthorizations";
+const AUTH_INPUT_KEY = "ecommerce.mock.orderAuthorizationInputs";
+const memAuth: { list: OrderAuthorization[]; inputs: Record<string, CreateAdminOrderInput> } = { list: [], inputs: {} };
+function readJson<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function listAuthorizations(): OrderAuthorization[] {
+  return typeof window === "undefined" ? memAuth.list : readJson<OrderAuthorization[]>(AUTH_KEY, []);
+}
+function saveAuthorization(a: OrderAuthorization): OrderAuthorization {
+  const list = [a, ...listAuthorizations().filter((x) => x.id !== a.id)].sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+  if (typeof window === "undefined") memAuth.list = list;
+  else localStorage.setItem(AUTH_KEY, JSON.stringify(list));
+  return a;
+}
+function authorizationInputs(): Record<string, CreateAdminOrderInput> {
+  return typeof window === "undefined" ? memAuth.inputs : readJson<Record<string, CreateAdminOrderInput>>(AUTH_INPUT_KEY, {});
+}
+function authorizationInputsSave(id: string, input: CreateAdminOrderInput) {
+  const all = { ...authorizationInputs(), [id]: input };
+  if (typeof window === "undefined") memAuth.inputs = all;
+  else localStorage.setItem(AUTH_INPUT_KEY, JSON.stringify(all));
+}

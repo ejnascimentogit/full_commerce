@@ -27,6 +27,7 @@ export type PermissionKey =
   | "pedidos.ajustar"
   | "pedidos.criar"
   | "pedidos.alterar_plano"
+  | "pedidos.autorizar"
   | "financeiro.titulos"
   | "financeiro.liberar"
   | "orcamentos.ver"
@@ -396,6 +397,12 @@ export interface Order {
   financialHold?: boolean;
   financialReleasedAt?: string;
   financialReleasedBy?: string;
+  /** Liberação financeira: aguardando, liberado ou não liberado (pedido parado, com observação para o vendedor). */
+  financialStatus?: "pending" | "released" | "rejected";
+  /** Observação do financeiro (motivo de não liberar), que aparece para o vendedor. */
+  financialNote?: string;
+  /** Quem autorizou o preço (pedido que passou pelo bloqueio comercial). */
+  commercialAuthorizedBy?: string;
 }
 
 // ---------- Força de vendas (Novo pedido digitado pelo vendedor) ----------
@@ -475,6 +482,8 @@ export interface SalesSnapshot {
   products: SalesProduct[];
   orders: SalesOrder[];
   drafts: OrderDraft[];
+  /** Pedidos deste vendedor que passaram pelo bloqueio comercial (aguardando, autorizados, não autorizados). */
+  authorizations?: OrderAuthorization[];
   /** Por id do cliente. */
   finance: Record<string, CustomerFinance>;
   /** Últimos pedidos de cada cliente (aba Histórico da ficha), por id do cliente. */
@@ -532,6 +541,37 @@ export interface OrderDraftData {
   returnIssues?: OrderIssue[];
   /** Motivo geral da recusa, quando não é de item (ex.: cliente bloqueado, pedido mínimo). */
   returnMessage?: string;
+}
+
+/** Bloqueio comercial: pedido do vendedor com preço fora da faixa ou divergente, aguardando o supervisor/gerente/diretor.
+ * Ainda NÃO é pedido; autorizado vira pedido, não autorizado volta ao vendedor (rascunho com a observação). */
+export interface OrderAuthorization {
+  kind: "authorization";
+  id: string;
+  status: "pending" | "approved" | "rejected";
+  customerId: string;
+  customerName?: string;
+  sellerAdminId: string;
+  sellerName?: string;
+  total: number;
+  issues: OrderIssue[];
+  /** Observação de quem decidiu (obrigatória quando não autoriza). */
+  note?: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  /** Pedido criado ao autorizar. */
+  orderId?: string;
+  createdAt: string;
+  paymentMethod?: PaymentMethod;
+  installments?: number;
+  orderNote?: string;
+  items: { productId: string; sku?: string; name: string; quantity: number; unitPrice?: number; discountPercent?: number }[];
+}
+
+/** Tela Financeiro -> Liberação de pedidos: pedido retido com a situação financeira do cliente. */
+export interface FinancialHoldOrder extends Order {
+  customerName?: string;
+  finance: Partial<CustomerFinance["summary"]>;
 }
 
 export interface OrderDraft {
