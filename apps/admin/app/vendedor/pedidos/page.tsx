@@ -52,7 +52,6 @@ function sellerStage(o: SalesOrder): SellerStage {
 }
 const SHORT_REASON: Record<string, string> = { financeiro: "financeiro", pagamento: "pagamento", estoque: "estoque", cadastro: "cadastro" };
 const STEPS_STATUS: OrderStatus[] = ["RELEASED", "ASSEMBLED", "INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"];
-const STEPS = STEPS_STATUS.map((st) => ORDER_STATUS_LABEL[st]);
 
 function sameDay(iso: string, d = new Date()) {
   const x = new Date(iso);
@@ -70,6 +69,7 @@ function PedidosInner() {
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(params.get("pedido"));
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const [returnId, setReturnId] = useState<string | null>(null);
   const [authorizations, setAuthorizations] = useState<OrderAuthorization[]>([]);
   const [authId, setAuthId] = useState<string | null>(null);
@@ -262,7 +262,14 @@ function PedidosInner() {
         <ul className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
           {filtered.map((o) => (
             <li key={o.id}>
-              <button type="button" onClick={() => setOpenId(o.id)} className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-slate-50">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenId(o.id);
+                  setTimelineOpen(false);
+                }}
+                className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-slate-50"
+              >
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-medium text-slate-900 truncate">{o.customerName ?? "Cliente"}</span>
                   <span className="block text-xs text-slate-500">
@@ -418,27 +425,7 @@ function PedidosInner() {
               </div>
               <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${sellerStage(open).tone}`}>{sellerStage(open).label}</span>
             </div>
-            {open.status !== "CANCELLED" && (
-              <ol className="flex items-start mt-4" aria-label="Andamento do pedido">
-                {STEPS.map((label, i) => {
-                  const step = sellerStage(open).step;
-                  const done = i <= step;
-                  return (
-                    <li key={label} className="flex-1 flex flex-col items-center text-center relative">
-                      {i > 0 && <span className={`absolute top-2.5 right-1/2 w-full h-0.5 ${i <= step ? "bg-brand-600" : "bg-slate-200"}`} aria-hidden />}
-                      <span
-                        className={`relative z-10 w-5 h-5 rounded-full text-[10px] flex items-center justify-center ${
-                          done ? "bg-brand-600 text-white" : "bg-slate-200 text-slate-500"
-                        } ${i === step ? "ring-4 ring-brand-100" : ""}`}
-                      >
-                        {done ? "✓" : i + 1}
-                      </span>
-                      <span className={`text-[10px] mt-1 leading-tight ${i === step ? "text-slate-900 font-semibold" : "text-slate-500"}`}>{label}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
+
             {open.status === "BLOCKED" && (open.blockReasons ?? []).some((r) => r !== "financeiro") && (
               <div className="mt-3 rounded-lg p-3 text-sm bg-red-50 border border-red-300 text-red-800">
                 <p className="font-semibold">⛔ Pedido bloqueado: ainda não foi para a logística.</p>
@@ -515,6 +502,39 @@ function PedidosInner() {
                 </div>
               )}
             </dl>
+            {/* Linha do tempo: fechada; abre só quando o vendedor pede. */}
+            <button
+              type="button"
+              onClick={() => setTimelineOpen(!timelineOpen)}
+              aria-expanded={timelineOpen}
+              className="mt-3 text-sm font-medium text-brand-700"
+            >
+              {timelineOpen ? "▾ Ocultar linha do tempo" : "▸ Ver linha do tempo"}
+            </button>
+            {timelineOpen && (
+              <ol className="mt-2 border-l-2 border-slate-200 ml-2 space-y-3" aria-label="Linha do tempo do pedido">
+                {(open.status === "CANCELLED" ? (["CANCELLED"] as OrderStatus[]) : (["BLOCKED", ...STEPS_STATUS] as OrderStatus[]))
+                  .filter((st) => st !== "BLOCKED" || open.statusHistory.some((h) => h.status === "BLOCKED"))
+                  .map((st) => {
+                    const when = [...open.statusHistory].reverse().find((h) => h.status === st)?.changedAt;
+                    const current = open.status === st;
+                    return (
+                      <li key={st} className="relative pl-4">
+                        <span
+                          className={`absolute -left-[7px] top-1 w-3 h-3 rounded-full ${current ? "bg-brand-600 ring-4 ring-brand-100" : when ? "bg-brand-600" : "bg-slate-300"}`}
+                          aria-hidden
+                        />
+                        <p className={`text-sm ${current ? "font-semibold text-slate-900" : when ? "text-slate-800" : "text-slate-400"}`}>
+                          {ORDER_STATUS_LABEL[st]}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {when ? new Date(when).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "aguardando"}
+                        </p>
+                      </li>
+                    );
+                  })}
+              </ol>
+            )}
             <p className="text-xs text-slate-500 mt-3">Pedido transmitido: alterações só pela empresa.</p>
             <div className="flex gap-2 mt-3">
               <button type="button" onClick={() => setOpenId(null)} className="flex-1 border border-slate-300 rounded-md py-2.5 text-sm font-medium text-slate-700">
