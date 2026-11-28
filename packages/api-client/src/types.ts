@@ -152,6 +152,8 @@ export interface AdminCreateCustomerInput {
   preferredPaymentMethod?: PaymentMethod;
   assignedStaffId?: string;
   salesRepId?: string;
+  tradeName?: string;
+  stateRegistration?: string;
 }
 
 // "sku" fora dos dois — é gerado pelo backend na criação ({número da empresa} +
@@ -362,7 +364,7 @@ export interface ApiClient {
   /** Editar cadastro de cliente (nome, telefone, região, cód. de referência, status) — só platformAdmin. */
   updateCustomer(
     id: string,
-    patch: Partial<Pick<Customer, "name" | "phone" | "businessName" | "regionId" | "referenceCode" | "preferredPaymentMethod" | "status" | "assignedStaffId" | "salesRepId">>,
+    patch: Partial<Pick<Customer, "name" | "phone" | "businessName" | "tradeName" | "stateRegistration" | "document" | "documentType" | "email" | "regionId" | "referenceCode" | "preferredPaymentMethod" | "status" | "assignedStaffId" | "salesRepId">>,
   ): Promise<Customer>;
   /** Cria um endereço pro cliente (ex: cadastro veio sem endereço) — só platformAdmin. */
   createCustomerAddress(customerId: string, input: Omit<Address, "id">): Promise<Address>;

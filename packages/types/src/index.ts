@@ -211,6 +211,10 @@ export interface Customer {
   assignedStaffId?: string;
   /** Vendedor da Área de vendas. Supervisor e gerente vêm da hierarquia dele. */
   salesRepId?: string;
+  /** Nome fantasia (o nome da loja/fachada). `businessName` é a razão social e `name` é o contato. */
+  tradeName?: string;
+  /** Inscrição estadual. */
+  stateRegistration?: string;
   /** Só na carteira do vendedor (GET /admin/sales/customers): tem título vencido sem baixa. */
   financeBlocked?: boolean;
   createdAt: string;

@@ -318,3 +318,16 @@ Fica em **Comercial → Área de vendas** e só o administrador edita. São trê
   - **Gráficos:** vendas por dia e ranking por vendedor, supervisor, gerente, rota, estado ou cidade, com a opção de ver em tabela.
   - **Visibilidade:** cada pessoa vê só a própria carteira, como em todo o painel.
 - **Liberação financeira** continua no **Financeiro**, por separação de funções: quem autoriza preço (comercial) não libera crédito (financeiro). No portal, o número de bloqueados leva à lista de pedidos.
+
+### Cadastro do cliente (Clientes → Editar)
+
+O bloco **Dados do cliente** fica no topo e é todo editável:
+- CNPJ ou CPF, conferido e sem repetir na empresa;
+- Inscrição estadual;
+- Razão social;
+- Nome fantasia;
+- **Contato** (o antigo campo "Nome");
+- Telefone;
+- E-mail. Ele também é o login do cliente na loja, então muda nos dois lugares.
+
+A lista de clientes mostra Razão social, Fantasia e Contato, e a busca procura também por fantasia e razão social. A ficha do cliente no app do vendedor mostra fantasia, IE e contato.

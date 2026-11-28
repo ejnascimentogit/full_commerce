@@ -371,6 +371,8 @@ function mapCustomer(c: Record<string, unknown>, addresses: Record<string, unkno
     documentType: c.document_type,
     document: c.document,
     businessName: c.business_name ?? undefined,
+    tradeName: c.trade_name ?? undefined,
+    stateRegistration: c.state_registration ?? undefined,
     phone: c.phone,
     addresses: addresses.map(mapAddress),
     regionId: c.region_id ?? undefined,
@@ -1946,7 +1948,7 @@ app.get("/admin/customers", async (c) => {
 
 app.post("/admin/customers", async (c) => {
   const admin = await requirePerm(c, "clientes.editar");
-  const { name, email, documentType, document, businessName, phone, address, businessAddress, referenceCode, preferredPaymentMethod, assignedStaffId, salesRepId } =
+  const { name, email, documentType, document, businessName, tradeName, stateRegistration, phone, address, businessAddress, referenceCode, preferredPaymentMethod, assignedStaffId, salesRepId } =
     await c.req.json();
   const rep = salesRepId ? await salesRepForCustomer(admin.company_id as string, salesRepId) : null;
   const isValidDoc = documentType === "cpf" ? isValidCPF(document) : isValidCNPJ(document);
@@ -1978,6 +1980,8 @@ app.post("/admin/customers", async (c) => {
       document_type: documentType,
       document,
       business_name: businessName ?? null,
+      trade_name: typeof tradeName === "string" && tradeName.trim() ? tradeName.trim().slice(0, 120) : null,
+      state_registration: typeof stateRegistration === "string" && stateRegistration.trim() ? stateRegistration.trim().slice(0, 30) : null,
       phone,
       region_id: region?.id ?? null,
       code: codeRow,
@@ -2022,7 +2026,32 @@ app.patch("/admin/customers/:id", async (c) => {
   const row: Record<string, unknown> = {};
   if ("name" in patch) row.name = patch.name;
   if ("phone" in patch) row.phone = patch.phone;
-  if ("businessName" in patch) row.business_name = patch.businessName;
+  if ("businessName" in patch) row.business_name = patch.businessName || null;
+  if ("tradeName" in patch) row.trade_name = typeof patch.tradeName === "string" && patch.tradeName.trim() ? patch.tradeName.trim().slice(0, 120) : null;
+  if ("stateRegistration" in patch) {
+    row.state_registration = typeof patch.stateRegistration === "string" && patch.stateRegistration.trim() ? patch.stateRegistration.trim().slice(0, 30) : null;
+  }
+  // CPF/CNPJ e e-mail: conferidos (válido, sem repetir na empresa). O e-mail é o login do cliente na loja: muda nos dois.
+  const { data: currentCustomer } = await eco().from("customers").select("*").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!currentCustomer) throw new ApiError(404, "NOT_FOUND");
+  const onlyDigits = (v: unknown) => String(v ?? "").replace(/[^0-9]/g, "");
+  if ("document" in patch && onlyDigits(patch.document) !== onlyDigits(currentCustomer.document)) {
+    const type = (patch.documentType ?? currentCustomer.document_type) as string;
+    const valid = type === "cpf" ? isValidCPF(patch.document) : isValidCNPJ(patch.document);
+    if (!valid) throw new ApiError(422, "INVALID_DOCUMENT");
+    if (await documentInUse(admin.company_id as string, patch.document)) throw new ApiError(422, "DOCUMENT_IN_USE");
+    row.document = patch.document;
+    row.document_type = type;
+  }
+  if ("email" in patch && typeof patch.email === "string" && patch.email.trim().toLowerCase() !== String(currentCustomer.email ?? "").toLowerCase()) {
+    const email = patch.email.trim().toLowerCase();
+    if (!/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(email)) throw new ApiError(422, "INVALID_EMAIL");
+    if (currentCustomer.auth_user_id) {
+      const { error: authError } = await db().auth.admin.updateUserById(currentCustomer.auth_user_id as string, { email, email_confirm: true });
+      if (authError) throw new ApiError(422, "EMAIL_IN_USE", authError.message);
+    }
+    row.email = email;
+  }
   if ("regionId" in patch) row.region_id = patch.regionId;
   if ("referenceCode" in patch) row.reference_code = patch.referenceCode;
   if ("preferredPaymentMethod" in patch) row.preferred_payment_method = patch.preferredPaymentMethod || null;
