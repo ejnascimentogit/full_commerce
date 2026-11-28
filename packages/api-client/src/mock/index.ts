@@ -33,6 +33,7 @@ import type {
   Order,
   OrderDraft,
   OrderDraftData,
+  SalesOrder,
   SalesPriceLimits,
   SalesPricingSettings,
   SalesProduct,
@@ -117,6 +118,7 @@ import {
   getBestSellingProducts,
   isPromotionActive,
   matchRegionByNeighborhood,
+  packSizeOf,
   unitPriceOf,
 } from "../domain";
 import { isValidDocument } from "../documents";
@@ -463,6 +465,7 @@ export const mockApiClient: ApiClient = {
         sku: product.sku,
         unitType: product.unitType,
         quantity,
+        ...(packSizeOf(product) > 1 ? { packSize: packSizeOf(product), packUnit: product.masterUnit, packaging: product.packaging } : {}),
         referenceUnitPrice: unitPriceOf(product),
       };
     });
@@ -785,6 +788,21 @@ export const mockApiClient: ApiClient = {
     return customersInPortfolio(listCustomers(), admin.role === "platformAdmin" || admin.isManager ? null : [admin.id]);
   },
 
+  async getSalesOrders(): Promise<SalesOrder[]> {
+    await delay();
+    const admin = mockCurrentAdmin();
+    const all = admin.role === "platformAdmin" || admin.isManager;
+    const customers = new Map(listCustomers().map((c) => [c.id, c]));
+    return findAllOrders()
+      .filter((o) => all || customers.get(o.customerId)?.assignedStaffId === admin.id || o.sellerName === admin.name)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 150)
+      .map((o) => {
+        const c = customers.get(o.customerId);
+        return { ...o, customerName: c?.businessName || c?.name };
+      });
+  },
+
   async getSalesCustomerOrders(customerId: string): Promise<Order[]> {
     await delay();
     return findOrdersByCustomer(customerId).slice(0, 10);
@@ -832,7 +850,7 @@ export const mockApiClient: ApiClient = {
       if (unitPrice < range.min) throw new Error("PRICE_BELOW_MIN");
       if (unitPrice > range.max) throw new Error("PRICE_ABOVE_MAX");
       const discountPercent = lineDiscountPercent(sales, line);
-      const weight = product.isVariableWeight ? product.avgWeight ?? 1 : 1;
+      const weight = product.isVariableWeight ? product.avgWeight ?? 1 : packSizeOf(product);
       return {
         ...buildOrderItem(product, line.quantity),
         unitPrice,

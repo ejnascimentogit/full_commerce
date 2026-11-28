@@ -163,7 +163,7 @@ export function FichaCliente({
         </>
       )}
 
-      <div className="sticky bottom-0 -mx-4 md:-mx-8 mt-4 bg-white border-t border-slate-200 px-4 md:px-8 py-3 flex justify-end z-20">
+      <div className="sticky bottom-[var(--vnav-h,0px)] -mx-4 md:-mx-8 mt-4 bg-white border-t border-slate-200 px-4 md:px-8 py-3 flex justify-end z-20">
         <button
           type="button"
           onClick={onStart}

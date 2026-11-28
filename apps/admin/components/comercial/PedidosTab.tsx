@@ -34,9 +34,18 @@ export function PedidosTab() {
         <p className="text-sm text-slate-500">Pedidos feitos pelos clientes na loja e digitados pelos vendedores.</p>
         <div className="flex items-center gap-2">
         {userCan(user, "pedidos.criar") && (
-          <Link href="/comercial/vendas/novo-pedido" className="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-md">
-            + Novo pedido
-          </Link>
+          <>
+            <Link
+              href="/vendedor/pedidos"
+              title="Versão enxuta para o celular do vendedor. Abra no celular e toque em Instalar."
+              className="border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium px-3 py-2 rounded-md"
+            >
+              📱 App do vendedor
+            </Link>
+            <Link href="/comercial/vendas/novo-pedido" className="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-md">
+              + Novo pedido
+            </Link>
+          </>
         )}
         <select
           value={statusFilter}
