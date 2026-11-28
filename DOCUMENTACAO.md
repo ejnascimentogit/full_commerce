@@ -258,3 +258,15 @@ Cada pessoa da equipe (`staff`) tem um **perfil de acesso**; o administrador da 
 **Financeiro:** o pedido de cliente com título vencido já está no sistema, retido. Em **Financeiro → Liberação de pedidos**, quem tem *Liberar pedido de cliente bloqueado* vê o valor vencido, o valor em aberto e os dias de atraso, e escolhe:
 - **Liberar para separação:** o pedido segue para separação e faturamento.
 - **Não liberar:** a observação é obrigatória. O pedido fica parado e o vendedor vê "⚠ Bloqueado no financeiro" com a observação. Ele ainda pode ser liberado depois, por exemplo quando o cliente pagar.
+
+### Área de vendas (gerente → supervisor → vendedor)
+
+Fica em **Comercial → Área de vendas** e só o administrador edita. São três abas: Vendedores, Supervisores e Gerentes.
+- **Código:** cada cargo tem a própria sequência por empresa (vendedor 001, 002…; supervisor 001…; gerente 001…). O sistema gera o código ao salvar e ele não pode ser editado.
+- **Superior obrigatório:** o vendedor precisa de um supervisor e o supervisor precisa de um gerente.
+- **Login da Equipe (opcional):** é o login com que a pessoa entra no app do vendedor e no painel. Cada login só pode estar vinculado a um cadastro.
+- **Inativar:** não dá para inativar quem ainda tem equipe ativa abaixo.
+
+**Cliente:** em Clientes → editar/novo, o bloco **Área de vendas** tem o vendedor, que você escolhe. Supervisor e gerente aparecem sozinhos, conforme o cadastro do vendedor.
+
+**Carteira e autorização:** o vendedor vê os clientes dele, o supervisor vê os dos vendedores dele e o gerente vê os dos supervisores dele. O administrador vê todos. A autorização de preço segue a mesma regra. Um login que ainda não foi vinculado na Área de vendas continua com a regra antiga da Equipe (setor/supervisor/gerente). Cada pedido grava o vendedor, o supervisor e o gerente do cliente no momento da venda.

@@ -8,6 +8,9 @@ import type {
   ReceivableInput,
   OrderDraft,
   OrderAuthorization,
+  SalesPerson,
+  SalesPersonInput,
+  SalesRole,
   FinancialHoldOrder,
   OrderDraftData,
   SalesOrder,
@@ -328,6 +331,11 @@ function createRestApiClient(baseUrl: string): ApiClient {
         body: JSON.stringify({ note }),
         tokenKey: ADMIN_TOKEN_KEY,
       }),
+    getSalesTeam: () => request<SalesPerson[]>("/api/admin/sales-team", { tokenKey: ADMIN_TOKEN_KEY }),
+    createSalesPerson: (role: SalesRole, input: SalesPersonInput) =>
+      request<SalesPerson>("/api/admin/sales-team", { method: "POST", body: JSON.stringify({ ...input, role }), tokenKey: ADMIN_TOKEN_KEY }),
+    updateSalesPerson: (id: string, patch: Partial<SalesPersonInput>) =>
+      request<SalesPerson>(`/api/admin/sales-team/${id}`, { method: "PATCH", body: JSON.stringify(patch), tokenKey: ADMIN_TOKEN_KEY }),
     getSalesAuthorizations: () => request<OrderAuthorization[]>("/api/admin/sales/authorizations", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomerOrders: (customerId: string) =>
       request<Order[]>(`/api/admin/sales/customers/${customerId}/orders`, { tokenKey: ADMIN_TOKEN_KEY }),

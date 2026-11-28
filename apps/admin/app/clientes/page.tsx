@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { apiClient, customerNumber, findByDocument, formatDocument, formatPhone, isValidDocument, lookupCep, onlyDigits, PAYMENT_METHOD_LABEL, PAYMENT_METHOD_ORDER, userCan } from "@ecommerce/api-client";
-import type { AdminUser, Customer, DeliveryRegion, DocumentType } from "@ecommerce/types";
+import type { AdminUser, Customer, DeliveryRegion, DocumentType, SalesPerson } from "@ecommerce/types";
+import { SalesRepField } from "@/components/SalesRepField";
 import { AdminShell } from "@/components/AdminShell";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { useRouter } from "next/navigation";
@@ -13,6 +14,7 @@ export default function ClientesPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [regions, setRegions] = useState<DeliveryRegion[]>([]);
   const [staff, setStaff] = useState<AdminUser[]>([]);
+  const [salesTeam, setSalesTeam] = useState<SalesPerson[]>([]);
   const [search, setSearch] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
   const [editing, setEditing] = useState<Customer | null>(null);
@@ -31,6 +33,7 @@ export default function ClientesPage() {
     refresh();
     apiClient.getRegions({ includeInactive: true }).then(setRegions);
     apiClient.getTeamMembers().then(setStaff);
+    apiClient.getSalesTeam().then(setSalesTeam).catch(() => setSalesTeam([]));
   }, []);
 
   if (!userCan(user, "clientes.ver")) return null;
@@ -126,6 +129,7 @@ export default function ClientesPage() {
       {creating && (
         <NewCustomerModal
           staff={staff}
+          salesTeam={salesTeam}
           customers={customers}
           onClose={() => setCreating(false)}
           onSaved={() => {
@@ -138,7 +142,8 @@ export default function ClientesPage() {
       {editing && (
         <EditCustomerModal
           customer={editing}
-        staff={staff}
+          staff={staff}
+          salesTeam={salesTeam}
           regions={regions}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -155,12 +160,14 @@ function EditCustomerModal({
   customer,
   regions,
   staff,
+  salesTeam,
   onClose,
   onSaved,
 }: {
   customer: Customer;
   regions: DeliveryRegion[];
   staff: AdminUser[];
+  salesTeam: SalesPerson[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -173,6 +180,9 @@ function EditCustomerModal({
   const [status, setStatus] = useState(customer.status);
   const [saving, setSaving] = useState(false);
     const [assignedStaffId, setAssignedStaffId] = useState(customer.assignedStaffId ?? "");
+    const [salesRepId, setSalesRepId] = useState(customer.salesRepId ?? "");
+    // Com a Área de vendas cadastrada, o cliente é ligado ao vendedor de lá; sem ela, segue o login da Equipe (antigo).
+    const useSalesArea = salesTeam.some((p) => p.role === "vendedor");
 
     const staffOptions = staff.some((m) => m.id === customer.assignedStaffId)
       ? staff
@@ -228,7 +238,7 @@ function EditCustomerModal({
       referenceCode: referenceCode || undefined,
       preferredPaymentMethod: (preferredPaymentMethod || undefined) as Customer["preferredPaymentMethod"],
       status,
-      assignedStaffId: assignedStaffId || undefined,
+      ...(useSalesArea ? { salesRepId } : { assignedStaffId: assignedStaffId || undefined }),
     });
     if (defaultAddress) {
       await apiClient.updateCustomerAddress(defaultAddress.id, addressPayload);
@@ -448,6 +458,9 @@ function EditCustomerModal({
               Útil pra clientes que já vêm do ERP da empresa com a condição pré-definida.
             </p>
           </div>
+          {useSalesArea ? (
+            <SalesRepField team={salesTeam} value={salesRepId} onChange={setSalesRepId} inputClassName="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
+          ) : (
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Vendedor vinculado</label>
             <select
@@ -466,6 +479,7 @@ function EditCustomerModal({
               Usado pelas Atividades Automaticas quando o modo de atribuicao for "Vendedor vinculado ao cliente" (ver Configuracoes).
             </p>
           </div>
+          )}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Status</label>
             <select value={status} onChange={(e) => setStatus(e.target.value as Customer["status"])} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
@@ -505,7 +519,21 @@ function registeredBy(c: Customer): string {
   return c.createdByName ? `${c.createdByName} (painel)` : "Painel (usuário não registrado)";
 }
 
-function NewCustomerModal({ staff, customers, onClose, onSaved }: { staff: AdminUser[]; customers: Customer[]; onClose: () => void; onSaved: () => void }) {
+function NewCustomerModal({
+  staff,
+  salesTeam,
+  customers,
+  onClose,
+  onSaved,
+}: {
+  staff: AdminUser[];
+  salesTeam: SalesPerson[];
+  customers: Customer[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [salesRepId, setSalesRepId] = useState("");
+  const useSalesArea = salesTeam.some((p) => p.role === "vendedor");
   const [documentType, setDocumentType] = useState<DocumentType>("cnpj");
   const [document, setDocument] = useState("");
   const [name, setName] = useState("");
@@ -626,7 +654,7 @@ function NewCustomerModal({ staff, customers, onClose, onSaved }: { staff: Admin
           : undefined,
         referenceCode: referenceCode || undefined,
         preferredPaymentMethod: (preferredPaymentMethod || undefined) as Customer["preferredPaymentMethod"],
-        assignedStaffId: assignedStaffId || undefined,
+        ...(useSalesArea ? { salesRepId: salesRepId || undefined } : { assignedStaffId: assignedStaffId || undefined }),
       });
       onSaved();
     } catch (err) {
@@ -713,17 +741,21 @@ function NewCustomerModal({ staff, customers, onClose, onSaved }: { staff: Admin
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Vendedor vinculado</label>
-            <select value={assignedStaffId} onChange={(e) => setAssignedStaffId(e.target.value)} className={INPUT}>
-              <option value="">Sem vendedor vinculado</option>
-              {staff.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {useSalesArea ? (
+            <SalesRepField team={salesTeam} value={salesRepId} onChange={setSalesRepId} inputClassName={INPUT} />
+          ) : (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Vendedor vinculado</label>
+              <select value={assignedStaffId} onChange={(e) => setAssignedStaffId(e.target.value)} className={INPUT}>
+                <option value="">Sem vendedor vinculado</option>
+                {staff.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="border border-slate-200 rounded-md p-3 space-y-3 mt-4">

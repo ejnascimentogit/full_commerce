@@ -28,6 +28,9 @@ import type {
   Order,
   OrderDraft,
   OrderAuthorization,
+  SalesPerson,
+  SalesPersonInput,
+  SalesRole,
   FinancialHoldOrder,
   OrderDraftData,
   OrderStatus,
@@ -148,6 +151,7 @@ export interface AdminCreateCustomerInput {
   referenceCode?: string;
   preferredPaymentMethod?: PaymentMethod;
   assignedStaffId?: string;
+  salesRepId?: string;
 }
 
 // "sku" fora dos dois — é gerado pelo backend na criação ({número da empresa} +
@@ -231,6 +235,10 @@ export interface ApiClient {
   deployCompany(id: string): Promise<CompanyDeployResult>;
   /** Equipe (login "staff", acesso restrito por aba) — só platformAdmin pode chamar, backend rejeita os outros com 403. */
   getTeamMembers(): Promise<AdminUser[]>;
+  /** Área de vendas (gerentes, supervisores, vendedores). */
+  getSalesTeam(): Promise<SalesPerson[]>;
+  createSalesPerson(role: SalesRole, input: SalesPersonInput): Promise<SalesPerson>;
+  updateSalesPerson(id: string, patch: Partial<SalesPersonInput>): Promise<SalesPerson>;
   createTeamMember(input: CreateTeamMemberInput): Promise<AdminUser>;
   updateTeamMember(id: string, patch: UpdateTeamMemberInput): Promise<AdminUser>;
   getStaffSectors(): Promise<StaffSector[]>;
@@ -350,7 +358,7 @@ export interface ApiClient {
   /** Editar cadastro de cliente (nome, telefone, região, cód. de referência, status) — só platformAdmin. */
   updateCustomer(
     id: string,
-    patch: Partial<Pick<Customer, "name" | "phone" | "businessName" | "regionId" | "referenceCode" | "preferredPaymentMethod" | "status" | "assignedStaffId">>,
+    patch: Partial<Pick<Customer, "name" | "phone" | "businessName" | "regionId" | "referenceCode" | "preferredPaymentMethod" | "status" | "assignedStaffId" | "salesRepId">>,
   ): Promise<Customer>;
   /** Cria um endereço pro cliente (ex: cadastro veio sem endereço) — só platformAdmin. */
   createCustomerAddress(customerId: string, input: Omit<Address, "id">): Promise<Address>;

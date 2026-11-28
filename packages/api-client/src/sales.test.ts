@@ -121,6 +121,8 @@ describe("carteira do vendedor", () => {
   it("null vê todos; senão só os vinculados", () => {
     expect(customersInPortfolio(customers, null)).toHaveLength(3);
     expect(customersInPortfolio(customers, ["s1"]).map((c) => c.id)).toEqual(["1"]);
+    // Área de vendas: cliente do vendedor (mesmo sem login) entra na carteira do supervisor dele.
+    expect(customersInPortfolio([{ id: "9", salesRepId: "v1" }], { admins: [], reps: ["v1"] }).map((c) => c.id)).toEqual(["9"]);
   });
 });
 

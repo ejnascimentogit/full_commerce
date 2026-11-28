@@ -362,6 +362,7 @@ function mapCustomer(c: Record<string, unknown>, addresses: Record<string, unkno
     referenceCode: c.reference_code ?? undefined,
     preferredPaymentMethod: c.preferred_payment_method ?? undefined,
       assignedStaffId: c.assigned_staff_id ?? undefined,
+    salesRepId: c.sales_rep_id ?? undefined,
     createdAt: c.created_at,
     createdVia: c.created_via ?? "loja",
     createdByName: c.created_by_name ?? undefined,
@@ -1857,8 +1858,9 @@ app.get("/admin/customers", async (c) => {
 
 app.post("/admin/customers", async (c) => {
   const admin = await requirePerm(c, "clientes.editar");
-  const { name, email, documentType, document, businessName, phone, address, businessAddress, referenceCode, preferredPaymentMethod, assignedStaffId } =
+  const { name, email, documentType, document, businessName, phone, address, businessAddress, referenceCode, preferredPaymentMethod, assignedStaffId, salesRepId } =
     await c.req.json();
+  const rep = salesRepId ? await salesRepForCustomer(admin.company_id as string, salesRepId) : null;
   const isValidDoc = documentType === "cpf" ? isValidCPF(document) : isValidCNPJ(document);
   if (!isValidDoc) throw new ApiError(422, "INVALID_DOCUMENT");
   if (!name || !email || !phone || !address?.street || !address?.neighborhood) throw new ApiError(422, "MISSING_FIELDS");
@@ -1893,7 +1895,9 @@ app.post("/admin/customers", async (c) => {
       code: codeRow,
       reference_code: referenceCode ?? null,
       preferred_payment_method: preferredPaymentMethod ?? null,
-      assigned_staff_id: assignedStaffId ?? null,
+      // Vendedor da Área de vendas: o login dele (se tiver) fica como responsável, pra carteira e Atividades.
+      sales_rep_id: rep?.id ?? null,
+      assigned_staff_id: rep ? rep.admin_id ?? null : assignedStaffId ?? null,
       // Quem cadastrou: a pessoa que está usando a tela de Clientes agora (não o administrador do sistema em geral).
       created_via: "painel",
       created_by_name: admin.name ?? null,
@@ -1933,7 +1937,12 @@ app.patch("/admin/customers/:id", async (c) => {
   if ("referenceCode" in patch) row.reference_code = patch.referenceCode;
   if ("preferredPaymentMethod" in patch) row.preferred_payment_method = patch.preferredPaymentMethod || null;
   if ("status" in patch) row.status = patch.status;
-    if ("assignedStaffId" in patch) row.assigned_staff_id = patch.assignedStaffId || null;
+  if ("assignedStaffId" in patch) row.assigned_staff_id = patch.assignedStaffId || null;
+  if ("salesRepId" in patch) {
+    const rep = patch.salesRepId ? await salesRepForCustomer(admin.company_id as string, patch.salesRepId) : null;
+    row.sales_rep_id = rep?.id ?? null;
+    row.assigned_staff_id = rep?.admin_id ?? null;
+  }
   const { data: customer, error } = await eco()
     .from("customers")
     .update(row)
@@ -2102,27 +2111,64 @@ function productLimitValue(value: unknown): number | null {
   return clampPercent(value);
 }
 
-// Carteira do vendedor: null = vê todos os clientes da empresa (administrador, gerente, setor "vê tudo"); senão, só os
-// clientes vinculados a uma das pessoas da lista (a própria pessoa, ou o setor inteiro se for supervisor). Mesma
-// hierarquia de Atividades (visibleAssigneeIds), pra não existir duas regras de "quem vê quem".
-async function salesPortfolio(admin: Row): Promise<string[] | null> {
-  if (admin.role === "vendorAdmin") return [];
-  return visibleAssigneeIds(admin);
+// Carteira (quem vê quais clientes), pela Área de vendas: vendedor vê os clientes dele; supervisor, os dos vendedores
+// dele; gerente, os dos supervisores dele. null = vê todos (administrador). Login sem cadastro na Área de vendas segue a
+// regra antiga da Equipe (setor/supervisor/gerente), até ser vinculado.
+// admins = logins da carteira (clientes antigos, vinculados direto ao login); reps = vendedores da Área de vendas.
+type Portfolio = { admins: string[]; reps: string[] } | null;
+
+async function salesHierarchyBelow(companyId: string, me: Row): Promise<Row[]> {
+  // Devolve o próprio cadastro + todos abaixo dele.
+  const { data: all } = await eco().from("sales_people").select("*").eq("company_id", companyId);
+  const rows = all ?? [];
+  const out: Row[] = [me];
+  let level = [me.id as string];
+  for (let depth = 0; depth < 2 && level.length; depth++) {
+    const next = rows.filter((r) => level.includes(r.parent_id as string));
+    out.push(...next);
+    level = next.map((r) => r.id as string);
+  }
+  return out;
 }
 
-function inPortfolio(customer: Row, portfolio: string[] | null): boolean {
+async function salesPortfolio(admin: Row): Promise<Portfolio> {
+  if (admin.role === "vendorAdmin") return { admins: [], reps: [] };
+  if (admin.role === "platformAdmin") return null;
+  const { data: me } = await eco().from("sales_people").select("*").eq("company_id", admin.company_id).eq("admin_id", admin.id).maybeSingle();
+  if (!me) {
+    const legacy = await visibleAssigneeIds(admin);
+    return legacy === null ? null : { admins: legacy, reps: [] };
+  }
+  const people = await salesHierarchyBelow(admin.company_id as string, me);
+  return {
+    admins: [...new Set([admin.id as string, ...people.map((p) => p.admin_id as string).filter(Boolean)])],
+    reps: people.filter((p) => p.role === "vendedor").map((p) => p.id as string),
+  };
+}
+
+function inPortfolio(customer: Row, portfolio: Portfolio): boolean {
   if (portfolio === null) return true;
-  return [customer.assigned_staff_id, customer.assigned_admin_id].some((id) => typeof id === "string" && portfolio.includes(id));
+  if (typeof customer.sales_rep_id === "string" && portfolio.reps.includes(customer.sales_rep_id)) return true;
+  return [customer.assigned_staff_id, customer.assigned_admin_id].some((id) => typeof id === "string" && portfolio.admins.includes(id));
+}
+
+// Filtro .or() do PostgREST para os clientes da carteira; null = carteira vazia.
+function portfolioOrFilter(portfolio: { admins: string[]; reps: string[] }): string | null {
+  const parts: string[] = [];
+  if (portfolio.admins.length) {
+    const list = portfolio.admins.join(",");
+    parts.push(`assigned_staff_id.in.(${list})`, `assigned_admin_id.in.(${list})`);
+  }
+  if (portfolio.reps.length) parts.push(`sales_rep_id.in.(${portfolio.reps.join(",")})`);
+  return parts.length ? parts.join(",") : null;
 }
 
 async function salesCustomersData(admin: Row) {
   const portfolio = await salesPortfolio(admin);
-  if (portfolio !== null && portfolio.length === 0) return [];
+  const filter = portfolio === null ? null : portfolioOrFilter(portfolio);
+  if (portfolio !== null && !filter) return [];
   let query = eco().from("customers").select("*").eq("company_id", admin.company_id).order("name");
-  if (portfolio !== null) {
-    const list = portfolio.join(",");
-    query = query.or(`assigned_staff_id.in.(${list}),assigned_admin_id.in.(${list})`);
-  }
+  if (filter) query = query.or(filter);
   const { data: customers, error } = await query;
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   const ids = (customers ?? []).map((cust) => cust.id as string);
@@ -2176,15 +2222,11 @@ async function salesOrdersData(admin: Row, opts: { days: number; limit: number }
   const since = new Date(Date.now() - opts.days * 86_400_000).toISOString();
   let customerIds: string[] | null = null;
   if (portfolio !== null) {
-    if (portfolio.length === 0) {
+    const filter = portfolioOrFilter(portfolio);
+    if (!filter) {
       customerIds = [];
     } else {
-      const list = portfolio.join(",");
-      const { data: mine } = await eco()
-        .from("customers")
-        .select("id")
-        .eq("company_id", admin.company_id)
-        .or(`assigned_staff_id.in.(${list}),assigned_admin_id.in.(${list})`);
+      const { data: mine } = await eco().from("customers").select("id").eq("company_id", admin.company_id).or(filter);
       customerIds = (mine ?? []).map((r) => r.id as string);
     }
   }
@@ -2549,6 +2591,7 @@ async function createSalesOrder(
       seller_name: admin.name,
       financial_hold: finance.blocked,
       financial_status: finance.blocked ? "pending" : null,
+      ...(await salesChainColumns(companyId, customer.sales_rep_id as string | null)),
       ...(opts.authorizedBy ? { commercial_authorized_by: opts.authorizedBy, commercial_authorized_at: new Date().toISOString() } : {}),
       note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 500) : null,
       ...(typeof input.clientRequestId === "string" && /^[0-9a-f-]{36}$/i.test(input.clientRequestId)
@@ -2584,11 +2627,19 @@ async function productNames(companyId: string, rows: Row[]) {
   return new Map((data ?? []).map((p) => [p.id as string, p]));
 }
 
+// Quem autoriza o quê: supervisor, os pedidos dos vendedores dele; gerente, os dos supervisores dele; administrador, todos.
+async function authorizationScope(admin: Row): Promise<string[] | null> {
+  const portfolio = await salesPortfolio(admin);
+  return portfolio === null ? null : portfolio.admins;
+}
+
 app.get("/admin/order-authorizations", async (c) => {
   const admin = await requirePerm(c, "pedidos.autorizar");
   const status = c.req.query("status") ?? "pending";
   let query = eco().from("order_authorizations").select("*").eq("company_id", admin.company_id).order("created_at", { ascending: false }).limit(300);
   if (status !== "all") query = query.eq("status", status);
+  const scope = await authorizationScope(admin);
+  if (scope !== null) query = query.in("seller_admin_id", scope.length ? scope : ["00000000-0000-0000-0000-000000000000"]);
   const { data, error } = await query;
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   const names = await productNames(admin.company_id as string, data ?? []);
@@ -2598,6 +2649,8 @@ app.get("/admin/order-authorizations", async (c) => {
 async function pendingAuthorization(admin: Row, id: string) {
   const { data } = await eco().from("order_authorizations").select("*").eq("id", id).eq("company_id", admin.company_id).maybeSingle();
   if (!data) throw new ApiError(404, "NOT_FOUND");
+  const scope = await authorizationScope(admin);
+  if (scope !== null && !scope.includes(data.seller_admin_id as string)) throw new ApiError(404, "NOT_FOUND");
   if (data.status !== "pending") throw new ApiError(409, "ALREADY_DECIDED", "Esta autorização já foi decidida.");
   return data;
 }
@@ -3674,6 +3727,123 @@ app.post("/admin/companies/:id/deploy", async (c) => {
     reason: deploy.reason,
   });
 });
+
+// ---------- Área de vendas (gerente -> supervisor -> vendedor) ----------
+// Código sequencial por cargo, gerado pelo banco (trigger), sem edição. Superior obrigatório: vendedor -> supervisor,
+// supervisor -> gerente. Login da Equipe opcional (um login para um cadastro só).
+
+const SALES_PARENT_ROLE: Record<string, string | null> = { vendedor: "supervisor", supervisor: "gerente", gerente: null };
+
+function mapSalesPerson(p: Row) {
+  return {
+    id: p.id,
+    role: p.role,
+    code: p.code,
+    name: p.name,
+    parentId: p.parent_id ?? undefined,
+    adminId: p.admin_id ?? undefined,
+    active: p.active !== false,
+    createdAt: p.created_at,
+  };
+}
+
+async function salesRepForCustomer(companyId: string, id: unknown): Promise<Row> {
+  const { data } = await eco().from("sales_people").select("*").eq("id", id as string).eq("company_id", companyId).maybeSingle();
+  if (!data || data.role !== "vendedor") throw new ApiError(422, "SALES_REP_NOT_FOUND", "Escolha um vendedor da Área de vendas.");
+  return data;
+}
+
+// Vendedor, supervisor e gerente do cliente no momento do pedido (o pedido guarda os três).
+async function salesChainColumns(companyId: string, repId: string | null) {
+  if (!repId) return {};
+  const { data: people } = await eco().from("sales_people").select("id, parent_id, role").eq("company_id", companyId);
+  const byId = new Map((people ?? []).map((p) => [p.id as string, p]));
+  const rep = byId.get(repId);
+  const sup = rep?.parent_id ? byId.get(rep.parent_id as string) : undefined;
+  const mgr = sup?.parent_id ? byId.get(sup.parent_id as string) : undefined;
+  return { sales_rep_id: rep?.id ?? null, sales_supervisor_id: sup?.id ?? null, sales_manager_id: mgr?.id ?? null };
+}
+
+async function validateSalesPerson(companyId: string, role: string, input: Row, selfId?: string) {
+  const row: Row = {};
+  if ("name" in input) {
+    const name = String(input.name ?? "").trim();
+    if (!name) throw new ApiError(422, "NAME_REQUIRED", "Informe o nome.");
+    row.name = name.slice(0, 120);
+  }
+  if ("parentId" in input || !selfId) {
+    const parentRole = SALES_PARENT_ROLE[role];
+    if (parentRole) {
+      const { data: parent } = await eco().from("sales_people").select("id, role").eq("id", (input.parentId as string) ?? "").eq("company_id", companyId).maybeSingle();
+      if (!input.parentId || !parent || parent.role !== parentRole) {
+        throw new ApiError(422, "PARENT_REQUIRED", role === "vendedor" ? "Escolha o supervisor do vendedor." : "Escolha o gerente do supervisor.");
+      }
+      row.parent_id = parent.id;
+    } else {
+      row.parent_id = null;
+    }
+  }
+  if ("adminId" in input) {
+    if (input.adminId) {
+      const { data: login } = await eco().from("admin_users").select("id").eq("id", input.adminId as string).eq("company_id", companyId).maybeSingle();
+      if (!login) throw new ApiError(422, "LOGIN_NOT_FOUND", "Login não encontrado na Equipe.");
+      let q = eco().from("sales_people").select("id, name").eq("company_id", companyId).eq("admin_id", login.id);
+      if (selfId) q = q.neq("id", selfId);
+      const { data: taken } = await q.maybeSingle();
+      if (taken) throw new ApiError(422, "LOGIN_IN_USE", `Esse login já está vinculado a ${taken.name}.`);
+      row.admin_id = login.id;
+    } else {
+      row.admin_id = null;
+    }
+  }
+  if ("active" in input) row.active = input.active !== false;
+  return row;
+}
+
+app.get("/admin/sales-team", async (c) => {
+  const admin = await requireAdmin(c);
+  const { data, error } = await eco().from("sales_people").select("*").eq("company_id", admin.company_id).order("role").order("code");
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json((data ?? []).map(mapSalesPerson));
+});
+
+app.post("/admin/sales-team", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const input = await c.req.json();
+  const role = String(input.role ?? "");
+  if (!(role in SALES_PARENT_ROLE)) throw new ApiError(422, "INVALID_ROLE");
+  const row = await validateSalesPerson(admin.company_id as string, role, { name: input.name, parentId: input.parentId, adminId: input.adminId ?? null });
+  const { data, error } = await eco()
+    .from("sales_people")
+    .insert({ ...row, company_id: admin.company_id, role, code: 0 })
+    .select("*")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  await syncRepLogin(data);
+  return c.json(mapSalesPerson(data), 201);
+});
+
+app.patch("/admin/sales-team/:id", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const input = await c.req.json();
+  const { data: current } = await eco().from("sales_people").select("*").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!current) throw new ApiError(404, "NOT_FOUND");
+  const row = await validateSalesPerson(admin.company_id as string, current.role as string, input, current.id as string);
+  if (row.active === false) {
+    const { count } = await eco().from("sales_people").select("id", { count: "exact", head: true }).eq("parent_id", current.id).eq("active", true);
+    if (count) throw new ApiError(422, "HAS_ACTIVE_CHILDREN", "Mude antes a equipe que está abaixo dessa pessoa.");
+  }
+  const { data, error } = await eco().from("sales_people").update(row).eq("id", current.id).select("*").single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  if ("adminId" in row || "admin_id" in row) await syncRepLogin(data);
+  return c.json(mapSalesPerson(data));
+});
+
+// Vendedor trocou de login: os clientes dele passam a ter o novo login como responsável (carteira antiga e Atividades).
+async function syncRepLogin(person: Row) {
+  if (person.role !== "vendedor") return;
+  await eco().from("customers").update({ assigned_staff_id: person.admin_id ?? null }).eq("sales_rep_id", person.id);
+}
 
 // ---------- Admin: equipe (login "staff", acesso restrito por aba) ----------
 
