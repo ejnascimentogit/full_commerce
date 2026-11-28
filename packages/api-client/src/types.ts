@@ -18,6 +18,7 @@ import type {
   CompanyProfile,
   CreateAdminOrderInput,
   CustomerFinance,
+  SalesSnapshot,
   Receivable,
   ReceivableInput,
   Customer,
@@ -300,6 +301,8 @@ export interface ApiClient {
   getSalesCustomers(): Promise<Customer[]>;
   /** App do vendedor, aba Pedidos: pedidos dos clientes da carteira + os que ele digitou, últimos 90 dias. */
   getSalesOrders(): Promise<SalesOrder[]>;
+  /** Sincronização completa do app do vendedor (carteira, produtos, pedidos, financeiro e histórico de cada cliente). */
+  getSalesSync(): Promise<SalesSnapshot>;
   /** Aba Financeiro da ficha: títulos do cliente, resumo (em aberto/vencido/bloqueado) e a regra de cliente bloqueado. */
   getSalesCustomerFinance(customerId: string): Promise<CustomerFinance>;
   // ---------- Contas a receber (Financeiro -> Contas a receber) ----------

@@ -1,4 +1,4 @@
-import type { CreateAdminOrderInput, Order, OrderDraft, OrderDraftData } from "@ecommerce/types";
+import type { CreateAdminOrderInput, Order, OrderDraft, OrderDraftData, SalesSnapshot } from "@ecommerce/types";
 import type { ApiClient } from "./types";
 
 // App do vendedor sem internet. Embrulha as chamadas da força de vendas:
@@ -62,6 +62,14 @@ export interface OfflineState {
   /** O acesso venceu e não deu pra renovar: o vendedor precisa entrar de novo pra fila subir. */
   needsLogin: boolean;
   syncing: boolean;
+  /** Última sincronização completa (botão Sincronizar): tudo da carteira guardado no aparelho. */
+  lastFullSyncAt?: string;
+  downloading: boolean;
+}
+
+export interface FullSyncResult extends SyncResult {
+  /** Baixou tudo (clientes, produtos, financeiro, histórico, pedidos)? */
+  downloaded: boolean;
 }
 
 export interface SyncResult {
@@ -85,7 +93,10 @@ function defaultUuid(): string {
 type CacheEntry<T> = { value: T; at: string };
 
 export function createOfflineSalesApi(options: {
-  api: Omit<SalesApi, "createAdminOrder"> & { createAdminOrder(input: CreateAdminOrderInput): Promise<Order> };
+  api: Omit<SalesApi, "createAdminOrder"> & {
+    createAdminOrder(input: CreateAdminOrderInput): Promise<Order>;
+    getSalesSync(): Promise<SalesSnapshot>;
+  };
   store: KeyValueStore;
   /** Separa os dados por vendedor (id do usuário). */
   namespace: string;
@@ -97,16 +108,17 @@ export function createOfflineSalesApi(options: {
   const uuid = options.uuid ?? defaultUuid;
   const k = (key: string) => `${options.namespace}:${key}`;
   const listeners = new Set<(state: OfflineState) => void>();
-  let state: OfflineState = { online: true, queue: [], pendingDrafts: 0, needsLogin: false, syncing: false };
+  let state: OfflineState = { online: true, queue: [], pendingDrafts: 0, needsLogin: false, syncing: false, downloading: false };
   let syncing: Promise<SyncResult> | null = null;
 
   const ready = (async () => {
-    const [queue, drafts, lastOnlineAt] = await Promise.all([
+    const [queue, drafts, lastOnlineAt, lastFullSyncAt] = await Promise.all([
       store.get<QueuedOrder[]>(k("queue")),
       store.get<Record<string, OrderDraft>>(k("drafts:pending")),
       store.get<string>(k("lastOnlineAt")),
+      store.get<string>(k("lastFullSyncAt")),
     ]);
-    state = { ...state, queue: queue ?? [], pendingDrafts: Object.keys(drafts ?? {}).length, lastOnlineAt };
+    state = { ...state, queue: queue ?? [], pendingDrafts: Object.keys(drafts ?? {}).length, lastOnlineAt, lastFullSyncAt };
     emit();
   })();
 
@@ -330,9 +342,63 @@ export function createOfflineSalesApi(options: {
     }
   }
 
+  // Baixa tudo da carteira numa chamada e grava nas mesmas chaves que as telas leem sem sinal.
+  async function downloadAll(): Promise<{ downloaded: boolean; stoppedBy?: "offline" | "login" }> {
+    patch({ downloading: true });
+    try {
+      const snap = await api.getSalesSync();
+      if (!snap) {
+        patch({ needsLogin: true });
+        return { downloaded: false, stoppedBy: "login" };
+      }
+      const at = snap.syncedAt ?? now().toISOString();
+      const put = (key: string, value: unknown) => store.set(k(`cache:${key}`), { value, at } satisfies CacheEntry<unknown>);
+      const writes: Promise<void>[] = [
+        put("customers", snap.customers),
+        put("products", snap.products),
+        put("orders", snap.orders),
+        put("drafts", snap.drafts),
+      ];
+      for (const [id, finance] of Object.entries(snap.finance ?? {})) writes.push(put(`customerFinance:${id}`, finance));
+      for (const [id, orders] of Object.entries(snap.customerOrders ?? {})) writes.push(put(`customerOrders:${id}`, orders));
+      // Configurações e rotas: chamadas próprias (públicas); se falharem, fica a cópia anterior.
+      const [settings, regions] = await Promise.all([
+        api.getStoreSettings().catch(() => null),
+        api.getRegions({ includeInactive: true }).catch(() => null),
+      ]);
+      if (settings) writes.push(put("settings", settings));
+      if (regions) writes.push(put("regions:all", regions));
+      await Promise.all(writes);
+      await store.set(k("lastFullSyncAt"), at);
+      patch({ lastFullSyncAt: at, needsLogin: false });
+      await markOnline();
+      return { downloaded: true };
+    } catch (err) {
+      if (!isNetworkError(err)) throw err;
+      patch({ online: false });
+      return { downloaded: false, stoppedBy: "offline" };
+    } finally {
+      patch({ downloading: false });
+    }
+  }
+
+  let fullSyncing: Promise<FullSyncResult> | null = null;
+
   return {
     api: salesApi,
     ready,
+    /** Botão Sincronizar: primeiro ENVIA o que está no aparelho (fila e rascunhos), depois BAIXA tudo atualizado. */
+    syncAll(): Promise<FullSyncResult> {
+      fullSyncing ??= (async () => {
+        const sent = await (syncing ?? runSync());
+        if (sent.stoppedBy) return { ...sent, downloaded: false };
+        const down = await downloadAll();
+        return { ...sent, downloaded: down.downloaded, stoppedBy: down.stoppedBy };
+      })().finally(() => {
+        fullSyncing = null;
+      });
+      return fullSyncing;
+    },
     getState: () => state,
     subscribe(fn: (state: OfflineState) => void) {
       listeners.add(fn);

@@ -51,6 +51,7 @@ const EXPECTED: Record<string, string> = {
   "GET /admin/sales/customers/:id/orders": P("pedidos.criar"),
   "GET /admin/sales/products": P("pedidos.criar"),
   "GET /admin/sales/orders": P("pedidos.criar"),
+  "GET /admin/sales/sync": P("pedidos.criar"),
   "GET /admin/sales/customers/:id/finance": P("pedidos.criar"),
   "GET /admin/receivables": P("financeiro.ver"),
   "POST /admin/receivables": P("financeiro.titulos"),

@@ -10,6 +10,7 @@ import { indexedDbStore } from "@/lib/idb-store";
 import { SalesApiProvider } from "@/components/forca-vendas/sales-api-context";
 import { InstallBanner } from "./InstallBanner";
 import { OfflineBar } from "./OfflineBar";
+import { SyncBar } from "./SyncBar";
 
 // Moldura do app do vendedor: cabeçalho curto, conteúdo e barra de abas fixa embaixo (Pedidos · Clientes · Produtos).
 // A altura da barra vai na variável --vnav-h, que as barras de ação "grudadas" do Novo pedido usam pra não ficar
@@ -48,6 +49,8 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [hideNav, setHideNav] = useState(false);
+  // Sobe a cada Sincronizar feito pelo botão: as telas abertas recarregam com os dados novos.
+  const [dataVersion, setDataVersion] = useState(0);
   const isLogin = pathname === "/vendedor/entrar";
 
   useEffect(() => {
@@ -59,11 +62,17 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
   const [offlineState, setOfflineState] = useState<OfflineState | null>(null);
   useEffect(() => offline?.subscribe(setOfflineState), [offline]);
 
-  // Manda a fila ao abrir, quando o sinal volta e a cada minuto enquanto houver algo pendente.
+  // Manda a fila ao abrir, quando o sinal volta e a cada minuto enquanto houver algo pendente. Se a última sincronização
+  // completa tem mais de 30 minutos (ou nunca houve), sincroniza tudo em segundo plano (sem mexer na tela aberta).
   useEffect(() => {
     if (!offline) return;
     const trySync = () => {
       const st = offline.getState();
+      const stale = !st.lastFullSyncAt || Date.now() - Date.parse(st.lastFullSyncAt) > 30 * 60_000;
+      if (navigator.onLine && stale) {
+        offline.syncAll().catch(() => undefined);
+        return;
+      }
       if (st.queue.some((q) => q.status === "pending") || st.pendingDrafts > 0) offline.sync().catch(() => undefined);
     };
     offline.ready.then(trySync);
@@ -115,9 +124,10 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
             </p>
           ) : (
             <>
+              {!hideNav && <SyncBar offline={offline} state={offlineState} onSynced={() => setDataVersion((v) => v + 1)} />}
               <OfflineBar offline={offline} state={offlineState} />
               <InstallBanner />
-              {children}
+              <div key={dataVersion}>{children}</div>
             </>
           )}
         </main>
