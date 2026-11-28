@@ -128,3 +128,13 @@ html.dark textarea {
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+
+/* Gráficos (Portal de vendas): cor da série por papel, clara e escura (paleta de referência validada, slot 1). */
+.viz-root {
+  --series-1: #257de0;
+  --viz-track: #eef2f7;
+}
+html.dark .viz-root {
+  --series-1: #338ced;
+  --viz-track: #1b2538;
+}

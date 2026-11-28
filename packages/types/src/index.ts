@@ -419,6 +419,10 @@ export interface Order {
   financialNote?: string;
   /** Quem autorizou o preço (pedido que passou pelo bloqueio comercial). */
   commercialAuthorizedBy?: string;
+  /** Área de vendas no momento do pedido (vendedor do cliente, supervisor e gerente). */
+  salesRepId?: string;
+  salesSupervisorId?: string;
+  salesManagerId?: string;
 }
 
 // ---------- Força de vendas (Novo pedido digitado pelo vendedor) ----------

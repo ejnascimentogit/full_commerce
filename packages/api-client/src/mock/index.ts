@@ -1336,6 +1336,7 @@ async function mockCreateSalesOrder(
       financialHold: finance.blocked || undefined,
       financialStatus: finance.blocked ? "pending" : undefined,
       commercialAuthorizedBy: opts.authorizedBy,
+      ...mockSalesChain(customer.salesRepId),
     });
     if (input.draftId) deleteDraftStore(admin.id, input.draftId);
     return order;
@@ -1423,4 +1424,12 @@ function withHistory(order: Order, next: { status: OrderStatus; blockReasons: Or
     ...next,
     statusHistory: next.status !== order.status ? [...order.statusHistory, { status: next.status, changedAt: new Date().toISOString() }] : order.statusHistory,
   };
+}
+
+function mockSalesChain(repId?: string) {
+  if (!repId) return {};
+  const team = listSalesTeam();
+  const rep = team.find((p) => p.id === repId);
+  const sup = rep?.parentId ? team.find((p) => p.id === rep.parentId) : undefined;
+  return { salesRepId: rep?.id, salesSupervisorId: sup?.id, salesManagerId: sup?.parentId };
 }
