@@ -9,12 +9,36 @@ interface AdminAuthContextValue {
   user: AdminUser | null;
   loading: boolean;
   register: (input: { name: string; email: string; password: string }) => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  /** keepSignedIn: app do vendedor (renova o acesso sozinho e guarda o usuário pra abrir sem internet). */
+  login: (email: string, password: string, options?: { keepSignedIn?: boolean }) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
+
+// App do vendedor sem internet: o último usuário logado fica guardado no aparelho pra o app abrir sem sinal (os dados
+// vêm do cache e os pedidos vão pra fila). Só vale nas telas /vendedor; o painel continua exigindo conexão.
+const VENDEDOR_USER_KEY = "ecommerce.vendedor.user";
+function inVendedorApp(): boolean {
+  return typeof window !== "undefined" && window.location.pathname.startsWith("/vendedor");
+}
+function rememberVendedorUser(user: AdminUser | null) {
+  try {
+    if (user) localStorage.setItem(VENDEDOR_USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(VENDEDOR_USER_KEY);
+  } catch {
+    /* sem armazenamento: o app só não abre sem internet */
+  }
+}
+function savedVendedorUser(): AdminUser | null {
+  try {
+    const raw = localStorage.getItem(VENDEDOR_USER_KEY);
+    return raw ? (JSON.parse(raw) as AdminUser) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AdminUser | null>(null);
@@ -25,8 +49,12 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     apiClient
       .getCurrentAdminUser()
-      .then(setUser)
-      .catch(() => setUser(null))
+      .then((u) => {
+        setUser(u);
+        if (inVendedorApp()) rememberVendedorUser(u);
+      })
+      // Sem rede (fetch falhou, não é "deslogado"): no app do vendedor usa o usuário guardado.
+      .catch(() => setUser(inVendedorApp() ? savedVendedorUser() : null))
       .finally(() => setLoading(false));
   }, []);
 
@@ -47,10 +75,15 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       user,
       loading,
       register: async (input) => setUser(await apiClient.registerAdmin(input)),
-      login: async (email, password) => setUser(await apiClient.adminLogin(email, password)),
+      login: async (email, password, options) => {
+        const logged = await apiClient.adminLogin(email, password, options);
+        setUser(logged);
+        if (options?.keepSignedIn) rememberVendedorUser(logged);
+      },
       resetPassword: async (email) => apiClient.resetAdminPassword(email),
       logout: async () => {
-        await apiClient.adminLogout();
+        await apiClient.adminLogout().catch(() => undefined);
+        rememberVendedorUser(null);
         setUser(null);
       },
     }),

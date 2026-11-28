@@ -207,7 +207,8 @@ export interface ApiClient {
   // Admin (painel) — platformAdmin enxerga tudo, vendorAdmin só o próprio vendorId
   /** Autocadastro do dono da loja como platformAdmin — separado das contas demo do seed. */
   registerAdmin(input: { name: string; email: string; password: string }): Promise<AdminUser>;
-  adminLogin(email: string, password: string): Promise<AdminUser>;
+  /** keepSignedIn: guarda a renovação automática do acesso (só o app do vendedor usa — trabalha horas sem sinal). */
+  adminLogin(email: string, password: string, options?: { keepSignedIn?: boolean }): Promise<AdminUser>;
   /** Mesmo fluxo de resetPassword, mas pro admin. */
   resetAdminPassword(email: string): Promise<void>;
   adminLogout(): Promise<void>;

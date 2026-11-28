@@ -2,10 +2,25 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { OrderStatus, SalesOrder } from "@ecommerce/types";
-import { apiClient, formatItemQuantity, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import { formatItemQuantity, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
+import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
+import { useVendedorChrome } from "@/components/vendedor/VendedorShell";
+
+// Motivos de recusa que o servidor devolve ao enviar a fila (mesmos códigos do Novo pedido).
+const REFUSAL: Record<string, string> = {
+  PRICE_BELOW_MIN: "desconto acima do máximo permitido",
+  PRICE_ABOVE_MAX: "acréscimo acima do máximo permitido",
+  BELOW_MIN_ORDER_VALUE: "abaixo do pedido mínimo",
+  CUSTOMER_INACTIVE: "cliente inativo",
+  CUSTOMER_NOT_FOUND: "cliente fora da sua carteira",
+  PRODUCT_NOT_FOUND: "um produto saiu de linha",
+  PLAN_CHANGE_FORBIDDEN: "plano de pagamento não permitido",
+  PAYMENT_METHOD_DISABLED: "forma de pagamento desligada",
+  ADDRESS_NOT_FOUND: "endereço de entrega inválido",
+};
 
 // App do vendedor -> Pedidos: resumo do dia e os pedidos dos clientes da carteira (90 dias), com filtro por situação e
 // detalhe ao tocar. "+ Novo pedido" leva para a carteira (aba Clientes).
@@ -26,18 +41,27 @@ function sameDay(iso: string, d = new Date()) {
 
 function PedidosInner() {
   const params = useSearchParams();
+  const router = useRouter();
+  const api = useSalesApi();
+  const { offline, offlineState } = useVendedorChrome();
+  const queue = offlineState?.queue ?? [];
   const [orders, setOrders] = useState<SalesOrder[] | null>(null);
   const [error, setError] = useState(false);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(params.get("pedido"));
 
+  // Recarrega quando a fila esvazia (pedido que estava no aparelho acabou de subir).
+  const pendingCount = queue.length;
   useEffect(() => {
-    apiClient
+    api
       .getSalesOrders()
-      .then((o) => setOrders(o ?? []))
+      .then((o) => {
+        setOrders(o ?? []);
+        setError(false);
+      })
       .catch(() => setError(true));
-  }, []);
+  }, [api, pendingCount]);
 
   const valid = (o: SalesOrder) => o.status !== "CANCELLED" && o.status !== "REFUNDED";
   const today = (orders ?? []).filter((o) => sameDay(o.createdAt) && valid(o));
@@ -108,8 +132,65 @@ function PedidosInner() {
         ))}
       </div>
 
+      {queue.length > 0 && (
+        <section className="mb-4">
+          <h2 className="text-sm font-semibold text-slate-700 mb-2">No aparelho (aguardando envio)</h2>
+          <ul className="bg-white border border-amber-300 rounded-lg divide-y divide-slate-100">
+            {queue.map((q) => (
+              <li key={q.id} className="px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-medium text-slate-900 truncate">{q.meta.customerName ?? "Cliente"}</span>
+                    <span className="block text-xs text-slate-500">
+                      {new Date(q.createdAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · {q.input.items.length}{" "}
+                      {q.input.items.length === 1 ? "item" : "itens"}
+                    </span>
+                  </span>
+                  <span className="text-right shrink-0">
+                    {q.meta.total != null && <span className="block text-sm font-semibold text-slate-900">{money(q.meta.total)}</span>}
+                    <span
+                      className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${
+                        q.status === "failed" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700"
+                      }`}
+                    >
+                      {q.status === "failed" ? "Recusado" : "Aguardando sinal"}
+                    </span>
+                  </span>
+                </div>
+                {q.status === "failed" && offline && (
+                  <div className="mt-2">
+                    <p className="text-xs text-red-700">Motivo: {REFUSAL[q.error ?? ""] ?? q.error ?? "erro no servidor"}.</p>
+                    <div className="flex gap-2 mt-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await offline.queuedToDraft(q.id);
+                          router.push("/vendedor/clientes");
+                        }}
+                        className="flex-1 bg-brand-600 text-white text-xs font-semibold rounded-md py-2"
+                      >
+                        Abrir como rascunho
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => offline.discardQueued(q.id)}
+                        className="border border-slate-300 text-slate-600 text-xs rounded-md px-3 py-2"
+                      >
+                        Descartar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {error ? (
-        <p className="text-sm text-red-700 bg-red-50 rounded-lg p-3">Não deu para carregar os pedidos. Puxe a tela ou abra de novo.</p>
+        <p className="text-sm text-red-700 bg-red-50 rounded-lg p-3">
+          Não deu para carregar os pedidos. Sem internet, a lista só aparece depois de abrir esta aba uma vez com sinal.
+        </p>
       ) : orders === null ? (
         <p className="text-sm text-slate-500">Carregando pedidos…</p>
       ) : filtered.length === 0 ? (

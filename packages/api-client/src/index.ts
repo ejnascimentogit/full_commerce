@@ -42,6 +42,8 @@ export type { BrandPalette, ShippingSettings } from "./domain";
 export { findByDocument, formatCPF, formatCNPJ, formatDocument, isValidCPF, isValidCNPJ, isValidDocument, onlyDigits } from "./documents";
 export { lookupCep, formatCep } from "./cep";
 export { customerNumber } from "./customer-code";
+export { createOfflineSalesApi, isNetworkError, memoryStore } from "./offline-sales";
+export type { KeyValueStore, OfflineSales, OfflineState, QueuedOrder, QueuedResult, QueueMeta, SalesApi, SyncResult } from "./offline-sales";
 export {
   customersInPortfolio,
   discountFromPrice,

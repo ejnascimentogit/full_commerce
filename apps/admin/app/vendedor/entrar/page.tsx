@@ -17,8 +17,10 @@ export default function VendedorEntrarPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // ?renovar=1: o acesso venceu (a fila do app pediu login de novo) — não volta direto mesmo com o usuário guardado.
   useEffect(() => {
-    if (!loading && user) router.replace("/vendedor/pedidos");
+    const renovar = new URLSearchParams(window.location.search).has("renovar");
+    if (!loading && user && !renovar) router.replace("/vendedor/pedidos");
   }, [loading, user, router]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -26,7 +28,7 @@ export default function VendedorEntrarPage() {
     setSubmitting(true);
     setError(null);
     try {
-      await login(email.trim(), password);
+      await login(email.trim(), password, { keepSignedIn: true });
       router.replace("/vendedor/pedidos");
     } catch {
       setError("E-mail ou senha inválidos.");

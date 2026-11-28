@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { SalesProduct } from "@ecommerce/types";
-import { apiClient, packSizeOf, packUnitLabel, salesBasePrice } from "@ecommerce/api-client";
+import { packSizeOf, packUnitLabel, salesBasePrice } from "@ecommerce/api-client";
+import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
 import { money } from "@/lib/whatsapp";
 
 // App do vendedor -> Produtos: consulta rápida de preço, embalagem, promoção e estoque (só leitura). Busca por nome,
@@ -15,13 +16,14 @@ export default function VendedorProdutosPage() {
   const [query, setQuery] = useState("");
   const [onlyPromo, setOnlyPromo] = useState(false);
   const [open, setOpen] = useState<SalesProduct | null>(null);
+  const api = useSalesApi();
 
   useEffect(() => {
-    apiClient
+    api
       .getSalesProducts()
       .then((p) => setProducts(p ?? []))
       .catch(() => setError(true));
-  }, []);
+  }, [api]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -47,7 +49,9 @@ export default function VendedorProdutosPage() {
       </label>
 
       {error ? (
-        <p className="text-sm text-red-700 bg-red-50 rounded-lg p-3">Não deu para carregar os produtos.</p>
+        <p className="text-sm text-red-700 bg-red-50 rounded-lg p-3">
+          Não deu para carregar os produtos. Sem internet, a lista só aparece depois de abrir esta aba uma vez com sinal.
+        </p>
       ) : products === null ? (
         <p className="text-sm text-slate-500">Carregando produtos…</p>
       ) : (

@@ -284,9 +284,13 @@ async function visibleAssigneeIds(admin: Record<string, unknown>): Promise<strin
 }
 
 async function signInAndGetToken(email: string, password: string) {
+  return (await signInSession(email, password)).access_token;
+}
+
+async function signInSession(email: string, password: string) {
   const { data, error } = await db().auth.signInWithPassword({ email, password });
   if (error || !data.session) throw new ApiError(401, "INVALID_CREDENTIALS");
-  return data.session.access_token;
+  return data.session;
 }
 
 // Empresa 1 é o "fullcommerce" original, virado ambiente de demonstração —
@@ -1563,12 +1567,25 @@ app.post("/admin/auth/register", async (c) => {
 
 app.post("/admin/auth/login", async (c) => {
   const { email, password } = await c.req.json();
-  const token = await signInAndGetToken(email, password);
+  const session = await signInSession(email, password);
+  const token = session.access_token;
   const { data: user } = await db().auth.getUser(token);
   const { data: adminUser } = await eco().from("admin_users").select("*").eq("auth_user_id", user.user!.id).maybeSingle();
   if (!adminUser) throw new ApiError(401, "INVALID_CREDENTIALS");
   const profile = adminUser.profile_id ? await fetchProfile(adminUser.company_id, adminUser.profile_id) : null;
-  return c.json({ token, adminUser: mapAdminUser(adminUser, profile) });
+  // refreshToken: só o app do vendedor guarda (pra renovar o acesso sozinho e conseguir mandar a fila de pedidos
+  // depois de horas sem sinal). O painel ignora e continua com o token de 1 hora.
+  return c.json({ token, refreshToken: session.refresh_token, adminUser: mapAdminUser(adminUser, profile) });
+});
+
+// Renova o acesso do app do vendedor com o refreshToken do login. Cada renovação devolve um par novo (o anterior deixa
+// de valer). Pública: quem valida é o próprio Supabase Auth.
+app.post("/admin/auth/refresh", async (c) => {
+  const { refreshToken } = await c.req.json().catch(() => ({}));
+  if (typeof refreshToken !== "string" || !refreshToken) throw new ApiError(401, "INVALID_REFRESH");
+  const { data, error } = await db().auth.refreshSession({ refresh_token: refreshToken });
+  if (error || !data.session) throw new ApiError(401, "INVALID_REFRESH");
+  return c.json({ token: data.session.access_token, refreshToken: data.session.refresh_token });
 });
 
 app.post("/admin/auth/forgot-password", async (c) => {
@@ -2229,10 +2246,25 @@ app.patch("/admin/sales/pricing", async (c) => {
   });
 });
 
+// Pedido já gravado com este clientRequestId (o app do vendedor manda um por pedido): reenviar a fila depois de uma
+// queda de sinal devolve o mesmo pedido em vez de criar outro.
+async function orderByClientRequestId(companyId: string, clientRequestId: unknown) {
+  if (typeof clientRequestId !== "string" || !/^[0-9a-f-]{36}$/i.test(clientRequestId)) return null;
+  const { data } = await eco().from("orders").select("*").eq("company_id", companyId).eq("client_request_id", clientRequestId).maybeSingle();
+  if (!data) return null;
+  const [{ data: items }, { data: history }] = await Promise.all([
+    eco().from("order_items").select("*").eq("order_id", data.id),
+    eco().from("order_status_history").select("*").eq("order_id", data.id),
+  ]);
+  return mapOrder({ ...data, order_status_history: history }, items ?? [], []);
+}
+
 app.post("/admin/orders", async (c) => {
   const admin = await requirePerm(c, "pedidos.criar");
   const input = await c.req.json();
   const companyId = admin.company_id as string;
+  const already = await orderByClientRequestId(companyId, input.clientRequestId);
+  if (already) return c.json(already);
 
   const { data: customer } = await eco().from("customers").select("*").eq("id", input.customerId).eq("company_id", companyId).maybeSingle();
   if (!customer || !inPortfolio(customer, await salesPortfolio(admin))) throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Cliente fora da sua carteira.");
@@ -2327,8 +2359,17 @@ app.post("/admin/orders", async (c) => {
       seller_admin_id: admin.id,
       seller_name: admin.name,
       note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 500) : null,
+      ...(typeof input.clientRequestId === "string" && /^[0-9a-f-]{36}$/i.test(input.clientRequestId)
+        ? { client_request_id: input.clientRequestId }
+        : {}),
     },
+  }).catch(async (err) => {
+    // Duas tentativas ao mesmo tempo com o mesmo clientRequestId: a segunda bate no índice único; devolve a primeira.
+    const existing = await orderByClientRequestId(companyId, input.clientRequestId);
+    if (existing) return { __existing: existing } as unknown as Record<string, unknown>;
+    throw err;
   });
+  if ((order as { __existing?: unknown }).__existing) return c.json((order as { __existing: unknown }).__existing);
 
   // Rascunho que virou pedido sai da lista.
   if (typeof input.draftId === "string" && input.draftId) {
