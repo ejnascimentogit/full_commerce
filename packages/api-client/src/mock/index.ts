@@ -1125,7 +1125,7 @@ export const mockApiClient: ApiClient = {
     if (!isValidDocument(input.documentType, input.document)) throw new Error("INVALID_DOCUMENT");
     const region = matchRegionByNeighborhood(listRegions(), input.address.neighborhood);
     // Sem setSessionCustomerId: quem cadastra é o admin, não vira o cliente logado.
-    const { preferredPaymentMethod, salesRepId, ...rest } = input;
+    const { preferredPaymentMethod, salesRepId, tradeName, stateRegistration, ...rest } = input;
     const rep = salesRepId ? listSalesTeam().find((p) => p.id === salesRepId && p.role === "vendedor") : undefined;
     if (salesRepId && !rep) throw new Error("SALES_REP_NOT_FOUND");
     const { assignedStaffId: legacyStaff, ...base } = rest;
@@ -1135,11 +1135,29 @@ export const mockApiClient: ApiClient = {
     // Quem cadastrou = a pessoa logada no painel agora.
     const sessionAdminId = getAdminSessionUserId();
     const admin = sessionAdminId ? findAdminUserById(sessionAdminId) : undefined;
-    return updateCustomerStore(customer.id, { preferredPaymentMethod, assignedStaffId, salesRepId: rep?.id, createdVia: "painel", createdByName: admin?.name });
+    return updateCustomerStore(customer.id, {
+      preferredPaymentMethod,
+      assignedStaffId,
+      salesRepId: rep?.id,
+      tradeName: tradeName?.trim() || undefined,
+      stateRegistration: stateRegistration?.trim() || undefined,
+      createdVia: "painel",
+      createdByName: admin?.name,
+    });
   },
 
   async updateCustomer(id, patch): Promise<Customer> {
     await delay(300);
+    const current = findCustomerById(id);
+    const digits = (v?: string) => (v ?? "").replace(/\D/g, "");
+    if (current && patch.document !== undefined && digits(patch.document) !== digits(current.document)) {
+      const type = patch.documentType ?? current.documentType;
+      if (!isValidDocument(type, patch.document)) throw new Error("INVALID_DOCUMENT");
+      if (listCustomers().some((c) => c.id !== id && digits(c.document) === digits(patch.document))) throw new Error("DOCUMENT_IN_USE");
+    }
+    if (current && patch.email !== undefined && patch.email.trim().toLowerCase() !== current.email.toLowerCase()) {
+      if (listCustomers().some((c) => c.id !== id && c.email.toLowerCase() === patch.email!.trim().toLowerCase())) throw new Error("EMAIL_IN_USE");
+    }
     if ("salesRepId" in patch) {
       const rep = patch.salesRepId ? listSalesTeam().find((p) => p.id === patch.salesRepId && p.role === "vendedor") : undefined;
       if (patch.salesRepId && !rep) throw new Error("SALES_REP_NOT_FOUND");

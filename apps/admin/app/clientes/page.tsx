@@ -43,6 +43,8 @@ export default function ClientesPage() {
     const matchesTerm =
       !term ||
       c.name.toLowerCase().includes(term) ||
+      (c.tradeName ?? "").toLowerCase().includes(term) ||
+      (c.businessName ?? "").toLowerCase().includes(term) ||
       c.email.toLowerCase().includes(term) ||
       c.document.toLowerCase().includes(term) ||
       (c.code ?? "").toLowerCase().includes(term) ||
@@ -92,7 +94,8 @@ export default function ClientesPage() {
             <tr>
               <th className="text-left px-4 py-2.5">Código</th>
               <th className="text-left px-4 py-2.5">Razão social</th>
-              <th className="text-left px-4 py-2.5">Nome</th>
+              <th className="text-left px-4 py-2.5">Fantasia</th>
+              <th className="text-left px-4 py-2.5">Contato</th>
               <th className="text-left px-4 py-2.5">E-mail</th>
               <th className="text-left px-4 py-2.5">Telefone</th>
               <th className="text-left px-4 py-2.5">Status</th>
@@ -104,6 +107,7 @@ export default function ClientesPage() {
               <tr key={c.id}>
                 <td className="px-4 py-2.5 font-mono text-xs text-slate-500">{customerNumber(c.code)}</td>
                 <td className="px-4 py-2.5 text-slate-700">{c.businessName || "—"}</td>
+                <td className="px-4 py-2.5 text-slate-700">{c.tradeName || "—"}</td>
                 <td className="px-4 py-2.5 font-medium text-slate-900">{c.name}</td>
                 <td className="px-4 py-2.5 text-slate-500">{c.email}</td>
                 <td className="px-4 py-2.5 text-slate-500">{formatPhone(c.phone)}</td>
@@ -113,11 +117,10 @@ export default function ClientesPage() {
                   </span>
                 </td>
                 <td className="px-4 py-2.5">
-                  {canEdit && (
-                    <button type="button" onClick={() => setEditing(c)} className="text-brand-600 hover:underline text-xs font-medium">
-                      Editar
-                    </button>
-                  )}
+                  {/* Sem "Editar clientes" no perfil: só consulta (abre o cadastro bloqueado, sem Salvar). */}
+                  <button type="button" onClick={() => setEditing(c)} className="text-brand-600 hover:underline text-xs font-medium">
+                    {canEdit ? "Editar" : "Ver"}
+                  </button>
                 </td>
               </tr>
             ))}
@@ -142,6 +145,7 @@ export default function ClientesPage() {
       {editing && (
         <EditCustomerModal
           customer={editing}
+          readOnly={!canEdit}
           staff={staff}
           salesTeam={salesTeam}
           regions={regions}
@@ -158,6 +162,7 @@ export default function ClientesPage() {
 
 function EditCustomerModal({
   customer,
+  readOnly = false,
   regions,
   staff,
   salesTeam,
@@ -165,6 +170,7 @@ function EditCustomerModal({
   onSaved,
 }: {
   customer: Customer;
+  readOnly?: boolean;
   regions: DeliveryRegion[];
   staff: AdminUser[];
   salesTeam: SalesPerson[];
@@ -173,6 +179,11 @@ function EditCustomerModal({
 }) {
   const [name, setName] = useState(customer.name);
   const [businessName, setBusinessName] = useState(customer.businessName ?? "");
+  const [tradeName, setTradeName] = useState(customer.tradeName ?? "");
+  const [stateRegistration, setStateRegistration] = useState(customer.stateRegistration ?? "");
+  const [email, setEmail] = useState(customer.email);
+  const [document, setDocument] = useState(formatDocument(customer.documentType, customer.document));
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [phone, setPhone] = useState(formatPhone(customer.phone));
   const [regionId, setRegionId] = useState(customer.regionId ?? "");
   const [referenceCode, setReferenceCode] = useState(customer.referenceCode ?? "");
@@ -214,7 +225,32 @@ function EditCustomerModal({
   const [bizZip, setBizZip] = useState(businessAddressRecord?.zipCode ?? "");
 
   async function handleSave() {
+    setSaveError(null);
+    if (onlyDigits(document) !== onlyDigits(customer.document) && !isValidDocument(customer.documentType, document)) {
+      setSaveError(`${customer.documentType.toUpperCase()} inválido.`);
+      return;
+    }
     setSaving(true);
+    try {
+      await saveAll();
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "";
+      setSaveError(
+        {
+          INVALID_DOCUMENT: `${customer.documentType.toUpperCase()} inválido.`,
+          DOCUMENT_IN_USE: `Este ${customer.documentType.toUpperCase()} já está em outro cliente.`,
+          EMAIL_IN_USE: "Este e-mail já é usado por outra conta.",
+          INVALID_EMAIL: "E-mail inválido.",
+        }[code] ?? "Não foi possível salvar. Tente de novo.",
+      );
+      setSaving(false);
+      return;
+    }
+    setSaving(false);
+    onSaved();
+  }
+
+  async function saveAll() {
     const addressPayload = {
       street: addrStreet,
       number: addrNumber,
@@ -232,7 +268,11 @@ function EditCustomerModal({
     // problema, mas mantemos igual pra não depender do modo de execução).
     await apiClient.updateCustomer(customer.id, {
       name,
-      businessName: businessName || undefined,
+      businessName: businessName || "",
+      tradeName,
+      stateRegistration,
+      document,
+      email,
       phone,
       regionId: regionId || undefined,
       referenceCode: referenceCode || undefined,
@@ -264,27 +304,19 @@ function EditCustomerModal({
         await apiClient.createCustomerAddress(customer.id, bizPayload);
       }
     }
-    setSaving(false);
-    onSaved();
   }
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl p-6 max-h-[90vh] overflow-y-auto">
-        <h2 className="font-semibold text-slate-900 mb-4">Editar cliente</h2>
+        <h2 className="font-semibold text-slate-900 mb-4">{readOnly ? "Cliente" : "Editar cliente"}</h2>
+        {readOnly && <p className="text-xs text-slate-500 -mt-3 mb-3">Só consulta: seu perfil não tem “Editar clientes”.</p>}
+        <fieldset disabled={readOnly} className="min-w-0 disabled:opacity-90">
 
         <div className="bg-slate-50 border border-slate-200 rounded-md p-3 mb-4 text-sm space-y-2">
           <div className="flex justify-between gap-3">
-            <span className="text-slate-500">E-mail</span>
-            <span className="text-slate-900 text-right">{customer.email}</span>
-          </div>
-          <div className="flex justify-between gap-3">
             <span className="text-slate-500">Tipo</span>
             <span className="text-slate-900">{customer.documentType === "cnpj" ? "Pessoa jurídica" : "Pessoa física"}</span>
-          </div>
-          <div className="flex justify-between gap-3">
-            <span className="text-slate-500">{customer.documentType === "cnpj" ? "CNPJ" : "CPF"}</span>
-            <span className="text-slate-900 font-mono">{customer.document}</span>
           </div>
           <div className="flex justify-between gap-3">
             <span className="text-slate-500">Cadastrado em</span>
@@ -308,6 +340,55 @@ function EditCustomerModal({
               </ul>
             </div>
           )}
+        </div>
+
+        {/* Dados do cliente (identificação): primeiro, antes dos endereços. */}
+        <div className="border border-slate-200 rounded-md p-3 mb-4">
+          <p className="text-sm font-medium text-slate-700 mb-3">Dados do cliente</p>
+          <div className="grid md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{customer.documentType === "cnpj" ? "CNPJ" : "CPF"}</label>
+              <input
+                value={document}
+                onChange={(e) => setDocument(formatDocument(customer.documentType, e.target.value))}
+                inputMode="numeric"
+                className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            {customer.documentType === "cnpj" && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Inscrição estadual</label>
+                <input value={stateRegistration} onChange={(e) => setStateRegistration(e.target.value)} placeholder="ou ISENTO" className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
+              </div>
+            )}
+            {customer.documentType === "cnpj" && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Razão social</label>
+                <input value={businessName} onChange={(e) => setBusinessName(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
+              </div>
+            )}
+            {customer.documentType === "cnpj" && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Nome fantasia</label>
+                <input value={tradeName} onChange={(e) => setTradeName(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{customer.documentType === "cnpj" ? "Contato" : "Nome"}</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Telefone</label>
+              <input value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} inputMode="tel" placeholder="(00) 00000-0000" className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
+              {email.trim().toLowerCase() !== customer.email.toLowerCase() && (
+                <p className="text-xs text-amber-700 mt-1">O e-mail também é o login do cliente na loja: ele passa a entrar com o novo.</p>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="space-y-4 mb-4">
@@ -401,24 +482,6 @@ function EditCustomerModal({
 
         <div className="grid md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Nome</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
-          </div>
-          {customer.documentType === "cnpj" && (
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Razão social</label>
-              <input
-                value={businessName}
-                onChange={(e) => setBusinessName(e.target.value)}
-                className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm"
-              />
-            </div>
-          )}
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Telefone</label>
-            <input value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} inputMode="tel" placeholder="(00) 00000-0000" className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm" />
-          </div>
-          <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Região de entrega</label>
             <select value={regionId} onChange={(e) => setRegionId(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
               <option value="">Fora de zona</option>
@@ -488,18 +551,28 @@ function EditCustomerModal({
             </select>
           </div>
         </div>
+        </fieldset>
+        {saveError && <p className="text-sm text-red-700 mb-2">{saveError}</p>}
         <div className="flex justify-end gap-2 mt-5">
-          <button type="button" onClick={onClose} className="text-sm text-slate-600 px-4 py-2 hover:bg-slate-50 rounded-md">
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="bg-brand-600 text-white font-semibold rounded-md px-4 py-2 text-sm hover:bg-brand-700 disabled:opacity-50"
-          >
-            {saving ? "Salvando..." : "Salvar"}
-          </button>
+          {readOnly ? (
+            <button type="button" onClick={onClose} className="border border-slate-300 text-sm text-slate-700 px-4 py-2 hover:bg-slate-50 rounded-md">
+              Fechar
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={onClose} className="text-sm text-slate-600 px-4 py-2 hover:bg-slate-50 rounded-md">
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="bg-brand-600 text-white font-semibold rounded-md px-4 py-2 text-sm hover:bg-brand-700 disabled:opacity-50"
+              >
+                {saving ? "Salvando..." : "Salvar"}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -533,6 +606,8 @@ function NewCustomerModal({
   onSaved: () => void;
 }) {
   const [salesRepId, setSalesRepId] = useState("");
+  const [newTradeName, setNewTradeName] = useState("");
+  const [newStateRegistration, setNewStateRegistration] = useState("");
   const useSalesArea = salesTeam.some((p) => p.role === "vendedor");
   const [documentType, setDocumentType] = useState<DocumentType>("cnpj");
   const [document, setDocument] = useState("");
@@ -647,6 +722,8 @@ function NewCustomerModal({
         documentType,
         document,
         businessName: documentType === "cnpj" ? businessName || undefined : undefined,
+        tradeName: documentType === "cnpj" ? newTradeName || undefined : undefined,
+        stateRegistration: documentType === "cnpj" ? newStateRegistration || undefined : undefined,
         phone,
         address: { street, number, complement: complement || undefined, neighborhood, city, state, zipCode, label: "Entrega" },
         businessAddress: bizStreet.trim()
@@ -692,13 +769,25 @@ function NewCustomerModal({
 
         <div className="grid md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">{documentType === "cnpj" ? "Nome do responsável" : "Nome completo"}</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">{documentType === "cnpj" ? "Contato" : "Nome completo"}</label>
             <input required value={name} onChange={(e) => setName(e.target.value)} className={INPUT} />
           </div>
           {documentType === "cnpj" && (
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Razão social</label>
               <input required value={businessName} onChange={(e) => setBusinessName(e.target.value)} className={INPUT} />
+            </div>
+          )}
+          {documentType === "cnpj" && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Nome fantasia</label>
+              <input value={newTradeName} onChange={(e) => setNewTradeName(e.target.value)} className={INPUT} />
+            </div>
+          )}
+          {documentType === "cnpj" && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Inscrição estadual</label>
+              <input value={newStateRegistration} onChange={(e) => setNewStateRegistration(e.target.value)} placeholder="ou ISENTO" className={INPUT} />
             </div>
           )}
           <div>
