@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiClient, ORDER_STATUS_LABEL } from "@ecommerce/api-client";
+import { apiClient, customerOrderStatusLabel } from "@ecommerce/api-client";
 import type { Category, Order, Quote } from "@ecommerce/types";
 import { Header } from "@/components/Header";
 import { RegionBar } from "@/components/RegionBar";
@@ -115,7 +115,7 @@ export default function ContaPage() {
                 </div>
               </div>
               <p className="text-xs text-slate-400">
-                Pedido mais recente: {orders[0].orderNumber} — {ORDER_STATUS_LABEL[orders[0].status]}
+                Pedido mais recente: {orders[0].orderNumber} — {customerOrderStatusLabel(orders[0])}
               </p>
             </>
           )}

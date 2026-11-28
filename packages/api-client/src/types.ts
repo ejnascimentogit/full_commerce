@@ -326,10 +326,14 @@ export interface ApiClient {
   deleteReceivable(id: string): Promise<void>;
   /** Libera o pedido retido de cliente bloqueado (permissão financeiro.liberar). */
   releaseOrder(id: string, note?: string): Promise<Order>;
+  /** Financeiro atesta o pagamento (PIX, cartão, à vista): pagamento confirmado; tira o bloqueio "aguardando pagamento". */
+  confirmOrderPayment(id: string): Promise<Order>;
+  /** Tira um bloqueio resolvido na empresa (estoque conferido, cadastro corrigido). */
+  releaseOrderBlock(id: string, reason: "estoque" | "cadastro"): Promise<Order>;
   /** Financeiro não libera: pedido fica parado, com a observação para o vendedor. */
   rejectFinancialOrder(id: string, note: string): Promise<Order>;
   /** Financeiro -> Liberação de pedidos. */
-  getFinancialHolds(status?: "pending" | "rejected" | "all"): Promise<FinancialHoldOrder[]>;
+  getFinancialHolds(status?: "pending" | "rejected" | "all" | "payment"): Promise<FinancialHoldOrder[]>;
   /** Pedidos -> Autorizações (bloqueio comercial; permissão pedidos.autorizar). */
   getOrderAuthorizations(status?: "pending" | "approved" | "rejected" | "all"): Promise<OrderAuthorization[]>;
   approveOrderAuthorization(id: string, note?: string): Promise<{ authorization: OrderAuthorization; order: Order }>;

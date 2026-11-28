@@ -1,4 +1,4 @@
-import type { Customer, DeliveryRegion, Order, OrderItem, OrderStatus, PaymentMethod, Product, Promotion, QuoteItem } from "@ecommerce/types";
+import type { Customer, DeliveryRegion, Order, OrderItem, OrderBlockReason, OrderPaymentStatus, OrderStatus, PaymentMethod, Product, Promotion, QuoteItem } from "@ecommerce/types";
 
 // Pure business-rule functions — no React, no fetch, no storage. Shared by every
 // app (storefront, mobile, admin) so the rules from the ecommerce skill (frete
@@ -169,24 +169,39 @@ export function calculatePromotionDiscount(promotion: Promotion, lines: Promotio
 }
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
-  PENDING: "Pendente",
-  AWAITING_PAYMENT: "Aguardando pagamento",
-  PAID: "Pagamento confirmado",
-  PREPARING: "Em preparo",
-  OUT_FOR_DELIVERY: "Saiu para entrega",
+  BLOCKED: "Bloqueado",
+  RELEASED: "Liberado",
+  ASSEMBLED: "Montado",
+  INVOICED: "Faturado",
+  OUT_FOR_DELIVERY: "Em entrega",
   DELIVERED: "Entregue",
   CANCELLED: "Cancelado",
-  REFUNDED: "Estornado",
 };
 
-export const ORDER_STATUS_FLOW: OrderStatus[] = [
-  "PENDING",
-  "AWAITING_PAYMENT",
-  "PAID",
-  "PREPARING",
-  "OUT_FOR_DELIVERY",
-  "DELIVERED",
-];
+/** Fluxo do pedido, na ordem. Cancelado fica fora (pode acontecer antes de Entregue). */
+export const ORDER_STATUS_FLOW: OrderStatus[] = ["BLOCKED", "RELEASED", "ASSEMBLED", "INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"];
+
+/** Próximo passo que a equipe marca no painel (Bloqueado só sai quando os motivos são resolvidos). */
+export function nextOrderStatus(status: OrderStatus): OrderStatus | undefined {
+  if (status === "BLOCKED" || status === "CANCELLED" || status === "DELIVERED") return undefined;
+  return ORDER_STATUS_FLOW[ORDER_STATUS_FLOW.indexOf(status) + 1];
+}
+
+export const ORDER_BLOCK_REASON_LABEL: Record<OrderBlockReason, string> = {
+  financeiro: "Financeiro (título vencido)",
+  pagamento: "Aguardando pagamento",
+  estoque: "Estoque insuficiente",
+  cadastro: "Cadastro do cliente",
+};
+
+export const ORDER_PAYMENT_STATUS_LABEL: Record<OrderPaymentStatus, string> = {
+  pending: "Pagamento pendente",
+  confirmed: "Pagamento confirmado",
+  refunded: "Pagamento estornado",
+};
+
+/** Formas que exigem o pagamento confirmado antes de liberar o pedido da loja (PIX e cartão). */
+export const PREPAID_METHODS = ["pix", "credit", "debit"] as const;
 
 // "Itens mais vendidos" é calculado de verdade a partir dos pedidos (soma de
 // quantidade por produto), não é curadoria manual — ao contrário de "sazonais",
@@ -194,7 +209,7 @@ export const ORDER_STATUS_FLOW: OrderStatus[] = [
 export function getBestSellingProducts(orders: Order[], products: Product[], limit = 12): Product[] {
   const quantityByProduct = new Map<string, number>();
   for (const order of orders) {
-    if (order.status === "CANCELLED" || order.status === "REFUNDED") continue;
+    if (order.status === "CANCELLED") continue;
     for (const item of order.items) {
       quantityByProduct.set(item.productId, (quantityByProduct.get(item.productId) ?? 0) + item.quantity);
     }
@@ -264,4 +279,57 @@ export function deriveBrandPalette(baseHex: string): BrandPalette {
     600: baseHex,
     700: hslToHex(h, s, 32),
   };
+}
+
+/**
+ * Situação inicial do pedido (mesma regra no servidor, supabase/functions/api/index.ts -> orderInitialState):
+ * - loja/app do cliente com PIX ou cartão: Bloqueado (aguardando pagamento) até o financeiro confirmar;
+ * - cliente com título vencido (pedido aceito pela configuração): Bloqueado (financeiro);
+ * - item acima do estoque: Bloqueado (estoque);
+ * - senão: Liberado.
+ */
+export function initialOrderState(input: {
+  origin: "loja" | "painel";
+  paymentMethod: PaymentMethod;
+  financialHold?: boolean;
+  stockShort?: boolean;
+}): { status: OrderStatus; blockReasons: OrderBlockReason[]; paymentStatus: OrderPaymentStatus } {
+  const reasons: OrderBlockReason[] = [];
+  if (input.financialHold) reasons.push("financeiro");
+  if (input.origin === "loja" && (PREPAID_METHODS as readonly string[]).includes(input.paymentMethod)) reasons.push("pagamento");
+  if (input.stockShort) reasons.push("estoque");
+  return { status: reasons.length ? "BLOCKED" : "RELEASED", blockReasons: reasons, paymentStatus: "pending" };
+}
+
+/** Tira um motivo de bloqueio; sem motivo nenhum, o pedido bloqueado vira Liberado. */
+export function releaseBlockReason(order: Pick<Order, "status" | "blockReasons">, reason: OrderBlockReason): { status: OrderStatus; blockReasons: OrderBlockReason[] } {
+  const blockReasons = (order.blockReasons ?? []).filter((r) => r !== reason);
+  const status = order.status === "BLOCKED" && blockReasons.length === 0 ? "RELEASED" : order.status;
+  return { status, blockReasons };
+}
+
+/** Status antigos (antes do fluxo Bloqueado/Liberado/Montado/Faturado) -> novos. Usado na migração e no modo de teste. */
+export const LEGACY_ORDER_STATUS: Record<string, OrderStatus> = {
+  PENDING: "BLOCKED",
+  AWAITING_PAYMENT: "BLOCKED",
+  PAID: "RELEASED",
+  PREPARING: "ASSEMBLED",
+  REFUNDED: "CANCELLED",
+};
+
+/** Como o CLIENTE vê o status (loja e app do cliente): sem expor motivo interno de bloqueio. */
+export const CUSTOMER_ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  BLOCKED: "Em análise",
+  RELEASED: "Pedido confirmado",
+  ASSEMBLED: "Em separação",
+  INVOICED: "Nota fiscal emitida",
+  OUT_FOR_DELIVERY: "Saiu para entrega",
+  DELIVERED: "Entregue",
+  CANCELLED: "Cancelado",
+};
+
+/** Para o cliente: bloqueado só por pagamento aparece como "Aguardando pagamento". */
+export function customerOrderStatusLabel(order: Pick<Order, "status" | "blockReasons">): string {
+  if (order.status === "BLOCKED" && (order.blockReasons ?? []).length === 1 && order.blockReasons![0] === "pagamento") return "Aguardando pagamento";
+  return CUSTOMER_ORDER_STATUS_LABEL[order.status];
 }

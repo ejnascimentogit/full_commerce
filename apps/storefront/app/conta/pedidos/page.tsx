@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiClient, ORDER_STATUS_LABEL } from "@ecommerce/api-client";
+import { apiClient, customerOrderStatusLabel } from "@ecommerce/api-client";
 import type { Category, Order } from "@ecommerce/types";
 import { Header } from "@/components/Header";
 import { RegionBar } from "@/components/RegionBar";
@@ -67,7 +67,7 @@ export default function MeusPedidosPage() {
                   </p>
                   <p className="text-xs text-slate-500">{new Date(order.createdAt).toLocaleDateString("pt-BR")}</p>
                 </div>
-                <span className="text-sm font-medium text-brand-600">{ORDER_STATUS_LABEL[order.status]}</span>
+                <span className="text-sm font-medium text-brand-600">{customerOrderStatusLabel(order)}</span>
               </div>
               <p className="text-sm text-slate-600 mt-2">
                 {order.items.length} {order.items.length === 1 ? "item" : "itens"} · R${" "}

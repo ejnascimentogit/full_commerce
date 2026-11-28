@@ -61,6 +61,8 @@ const EXPECTED: Record<string, string> = {
   "DELETE /admin/receivables/:id": P("financeiro.titulos"),
   "POST /admin/orders/:id/release": P("financeiro.liberar"),
   "POST /admin/orders/:id/financial-reject": P("financeiro.liberar"),
+  "POST /admin/orders/:id/payment-confirm": P("financeiro.titulos"),
+  "POST /admin/orders/:id/release-block": P("pedidos.status"),
   "GET /admin/financial-holds": P("financeiro.liberar"),
   "GET /admin/order-authorizations": P("pedidos.autorizar"),
   "POST /admin/order-authorizations/:id/approve": P("pedidos.autorizar"),

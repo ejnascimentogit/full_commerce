@@ -2,7 +2,16 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { formatItemQuantity, apiClient, ORDER_STATUS_FLOW, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL, userCan } from "@ecommerce/api-client";
+import {
+  formatItemQuantity,
+  apiClient,
+  nextOrderStatus,
+  ORDER_BLOCK_REASON_LABEL,
+  ORDER_PAYMENT_STATUS_LABEL,
+  ORDER_STATUS_LABEL,
+  PAYMENT_METHOD_LABEL,
+  userCan,
+} from "@ecommerce/api-client";
 import type { Order, StoreSettings } from "@ecommerce/types";
 import { AdminShell } from "@/components/AdminShell";
 import { useAdminAuth } from "@/lib/admin-auth-context";
@@ -37,15 +46,14 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
   }
 
   const visibleItems = user?.role === "vendorAdmin" ? order.items.filter((i) => i.vendorId === user.vendorId) : order.items;
-  const currentIndex = ORDER_STATUS_FLOW.indexOf(order.status);
-  // CANCELLED/REFUNDED não fazem parte do fluxo linear (indexOf retorna -1) —
-  // sem essa guarda, um pedido cancelado mostraria "Avançar para: Pendente".
-  const nextStatus = currentIndex === -1 ? undefined : ORDER_STATUS_FLOW[currentIndex + 1];
-  const isTerminal = order.status === "CANCELLED" || order.status === "REFUNDED";
+  // Bloqueado não avança pelo botão: sai quando cada motivo é resolvido (financeiro, pagamento, estoque).
+  const nextStatus = nextOrderStatus(order.status);
+  const isTerminal = order.status === "CANCELLED";
+  const canConfirmPayment = user?.role !== "vendorAdmin" && userCan(user, "financeiro.titulos");
   // Depois que sai para entrega, a mercadoria já deixou o estoque e a nota
   // fiscal já foi emitida — trava o ajuste de itens, a não ser que o admin
   // tenha ligado o parâmetro em Configurações.
-  const isDispatched = order.status === "OUT_FOR_DELIVERY" || order.status === "DELIVERED";
+  const isDispatched = order.status === "INVOICED" || order.status === "OUT_FOR_DELIVERY" || order.status === "DELIVERED";
   const itemsLocked = isTerminal || (isDispatched && !settings?.allowAdjustmentsAfterDispatch);
   // Mudar o status (avancar ou cancelar) e ajustar itens sao permissoes separadas; o fornecedor nunca faz nenhuma das duas.
   const canChangeStatus = user?.role !== "vendorAdmin" && userCan(user, "pedidos.status");
@@ -172,12 +180,54 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
         </p>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-lg p-5 mb-4 flex items-center justify-between">
+      {order.status === "BLOCKED" && (order.blockReasons ?? []).some((r) => r !== "financeiro") && (
+        <div className="bg-red-50 border border-red-300 rounded-lg p-4 mb-4">
+          <p className="font-semibold text-red-900">⛔ Pedido bloqueado</p>
+          <ul className="mt-2 space-y-2">
+            {(order.blockReasons ?? [])
+              .filter((r) => r !== "financeiro")
+              .map((r) => (
+                <li key={r} className="flex flex-wrap items-center justify-between gap-2 text-sm text-red-800">
+                  <span>{ORDER_BLOCK_REASON_LABEL[r]}</span>
+                  {r === "pagamento" && canConfirmPayment && (
+                    <button
+                      type="button"
+                      onClick={async () => setOrder(await apiClient.confirmOrderPayment(order.id))}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-md px-3 py-1.5 text-xs"
+                    >
+                      Confirmar pagamento
+                    </button>
+                  )}
+                  {(r === "estoque" || r === "cadastro") && canChangeStatus && (
+                    <button
+                      type="button"
+                      onClick={async () => setOrder(await apiClient.releaseOrderBlock(order.id, r))}
+                      className="bg-red-600 hover:bg-red-700 text-white font-semibold rounded-md px-3 py-1.5 text-xs"
+                    >
+                      {r === "estoque" ? "Estoque conferido: liberar" : "Cadastro ok: liberar"}
+                    </button>
+                  )}
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="bg-white border border-slate-200 rounded-lg p-5 mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm text-slate-500">Status atual</p>
           <p className="font-semibold text-slate-900">{ORDER_STATUS_LABEL[order.status]}</p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {ORDER_PAYMENT_STATUS_LABEL[order.paymentStatus ?? "pending"]}
+            {order.paymentConfirmedBy ? ` por ${order.paymentConfirmedBy}` : ""}
+            {order.paymentStatus !== "confirmed" && order.status !== "CANCELLED" && canConfirmPayment && !(order.blockReasons ?? []).includes("pagamento") && (
+              <button type="button" onClick={async () => setOrder(await apiClient.confirmOrderPayment(order.id))} className="ml-2 text-brand-700 underline">
+                Confirmar pagamento
+              </button>
+            )}
+          </p>
         </div>
-        {canChangeStatus && nextStatus && !(heldForFinance && nextStatus !== "PAID") && (
+        {canChangeStatus && nextStatus && (
           <button
             type="button"
             onClick={advance}

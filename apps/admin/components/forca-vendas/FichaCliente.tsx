@@ -59,7 +59,7 @@ export function FichaCliente({
   }, [customer.id, api]);
 
   const region = regions.find((r) => r.id === customer.regionId);
-  const validOrders = (orders ?? []).filter((o) => o.status !== "CANCELLED" && o.status !== "REFUNDED");
+  const validOrders = (orders ?? []).filter((o) => o.status !== "CANCELLED");
   const lastOrder = validOrders[0];
   const avgTicket = validOrders.length ? validOrders.reduce((s, o) => s + o.total, 0) / validOrders.length : 0;
 

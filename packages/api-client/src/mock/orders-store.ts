@@ -1,6 +1,6 @@
 import type { Order, OrderStatus } from "@ecommerce/types";
 import { mockCustomer, products } from "./data";
-import { buildOrderItem, calculateOrderTotals } from "../domain";
+import { buildOrderItem, calculateOrderTotals, LEGACY_ORDER_STATUS } from "../domain";
 
 // Persisted to localStorage (browser only) so orders survive page reloads and are
 // visible consistently across every client component. Server Components run in a
@@ -36,11 +36,13 @@ function buildSeedOrders(): Order[] {
       regionId: mockCustomer.regionId,
       paymentMethod: "pix",
       ...totals1,
-      status: "PREPARING",
+      status: "ASSEMBLED",
+      paymentStatus: "confirmed",
+      blockReasons: [],
       statusHistory: [
-        { status: "PENDING", changedAt: daysAgo(2) },
-        { status: "PAID", changedAt: daysAgo(2) },
-        { status: "PREPARING", changedAt: daysAgo(1) },
+        { status: "BLOCKED", changedAt: daysAgo(2) },
+        { status: "RELEASED", changedAt: daysAgo(2) },
+        { status: "ASSEMBLED", changedAt: daysAgo(1) },
       ],
       createdAt: daysAgo(2),
     },
@@ -54,10 +56,13 @@ function buildSeedOrders(): Order[] {
       paymentMethod: "credit",
       ...totals2,
       status: "OUT_FOR_DELIVERY",
+      paymentStatus: "confirmed",
+      blockReasons: [],
       statusHistory: [
-        { status: "PENDING", changedAt: daysAgo(3) },
-        { status: "PAID", changedAt: daysAgo(3) },
-        { status: "PREPARING", changedAt: daysAgo(2) },
+        { status: "BLOCKED", changedAt: daysAgo(3) },
+        { status: "RELEASED", changedAt: daysAgo(3) },
+        { status: "ASSEMBLED", changedAt: daysAgo(2) },
+        { status: "INVOICED", changedAt: daysAgo(2) },
         { status: "OUT_FOR_DELIVERY", changedAt: daysAgo(1) },
       ],
       createdAt: daysAgo(3),
@@ -70,7 +75,10 @@ function readOrders(): Order[] {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (raw) {
     try {
-      return JSON.parse(raw);
+      // Pedidos gravados antes do fluxo novo (PAID, PREPARING...) viram os status novos.
+      const list = JSON.parse(raw) as Order[];
+      const fix = (s: string) => (LEGACY_ORDER_STATUS[s] ?? s) as OrderStatus;
+      return list.map((o) => ({ ...o, status: fix(o.status), statusHistory: o.statusHistory.map((h) => ({ ...h, status: fix(h.status) })) }));
     } catch {
       // fall through to reseed
     }

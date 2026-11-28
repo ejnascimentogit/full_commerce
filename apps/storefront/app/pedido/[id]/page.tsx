@@ -2,7 +2,12 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { formatItemQuantity, apiClient, ORDER_STATUS_FLOW, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import { formatItemQuantity, apiClient, CUSTOMER_ORDER_STATUS_LABEL, customerOrderStatusLabel, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import type { OrderStatus } from "@ecommerce/types";
+
+// Acompanhamento do cliente: do pedido confirmado à entrega. Bloqueado aparece como "em análise" (ou "aguardando
+// pagamento"), sem expor o motivo interno.
+const CUSTOMER_STEPS: OrderStatus[] = ["RELEASED", "ASSEMBLED", "INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"];
 import type { Category, Order } from "@ecommerce/types";
 import { Header } from "@/components/Header";
 import { RegionBar } from "@/components/RegionBar";
@@ -30,8 +35,8 @@ export default function PedidoPage({ params }: { params: Promise<{ id: string }>
     );
   }
 
-  const currentStepIndex = ORDER_STATUS_FLOW.indexOf(order.status);
-  const isTerminalIssue = order.status === "CANCELLED" || order.status === "REFUNDED";
+  const currentStepIndex = CUSTOMER_STEPS.indexOf(order.status);
+  const isTerminalIssue = order.status === "CANCELLED";
 
   return (
     <>
@@ -57,8 +62,15 @@ export default function PedidoPage({ params }: { params: Promise<{ id: string }>
       {!isTerminalIssue && (
         <section className="bg-white border border-slate-200 rounded-lg p-5 mb-4">
           <h2 className="font-semibold text-slate-900 mb-4">Acompanhamento</h2>
+          {order.status === "BLOCKED" && (
+            <p className="text-sm bg-amber-50 text-amber-800 rounded-md px-3 py-2 mb-4">
+              {customerOrderStatusLabel(order) === "Aguardando pagamento"
+                ? "Aguardando a confirmação do pagamento. Assim que confirmado, o pedido segue para separação."
+                : "Pedido em análise pela loja. Você será avisado quando ele for confirmado."}
+            </p>
+          )}
           <ol className="space-y-4">
-            {ORDER_STATUS_FLOW.map((status, i) => {
+            {CUSTOMER_STEPS.map((status, i) => {
               const done = i <= currentStepIndex;
               return (
                 <li key={status} className="flex items-center gap-3">
@@ -68,7 +80,7 @@ export default function PedidoPage({ params }: { params: Promise<{ id: string }>
                     {done ? "✓" : i + 1}
                   </span>
                   <span className={done ? "text-slate-900 font-medium" : "text-slate-400"}>
-                    {ORDER_STATUS_LABEL[status]}
+                    {CUSTOMER_ORDER_STATUS_LABEL[status]}
                   </span>
                 </li>
               );
@@ -79,7 +91,7 @@ export default function PedidoPage({ params }: { params: Promise<{ id: string }>
 
       {isTerminalIssue && (
         <section className="bg-red-50 border border-red-200 rounded-lg p-5 mb-4 text-red-700 font-medium">
-          Pedido {ORDER_STATUS_LABEL[order.status].toLowerCase()}
+          Pedido {CUSTOMER_ORDER_STATUS_LABEL[order.status].toLowerCase()}
         </section>
       )}
 

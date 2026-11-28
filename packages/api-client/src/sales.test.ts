@@ -173,3 +173,22 @@ describe("preço digitado pelo vendedor", () => {
     expect(totals).toMatchObject({ grossSubtotal: 60, sellerDiscount: 3, subtotal: 57, total: 57 });
   });
 });
+
+describe("fluxo de status do pedido", () => {
+  it("loja com PIX nasce bloqueada aguardando pagamento; vendedor nasce liberado", async () => {
+    const { initialOrderState } = await import("./domain");
+    expect(initialOrderState({ origin: "loja", paymentMethod: "pix" })).toMatchObject({ status: "BLOCKED", blockReasons: ["pagamento"] });
+    expect(initialOrderState({ origin: "painel", paymentMethod: "pix" })).toMatchObject({ status: "RELEASED", blockReasons: [] });
+    expect(initialOrderState({ origin: "painel", paymentMethod: "cash", financialHold: true, stockShort: true }).blockReasons).toEqual(["financeiro", "estoque"]);
+  });
+  it("só vira Liberado quando sai o último motivo", async () => {
+    const { releaseBlockReason, nextOrderStatus } = await import("./domain");
+    const once = releaseBlockReason({ status: "BLOCKED", blockReasons: ["financeiro", "pagamento"] }, "financeiro");
+    expect(once).toEqual({ status: "BLOCKED", blockReasons: ["pagamento"] });
+    expect(releaseBlockReason(once, "pagamento")).toEqual({ status: "RELEASED", blockReasons: [] });
+    expect(nextOrderStatus("BLOCKED")).toBeUndefined();
+    expect(nextOrderStatus("RELEASED")).toBe("ASSEMBLED");
+    expect(nextOrderStatus("ASSEMBLED")).toBe("INVOICED");
+    expect(nextOrderStatus("DELIVERED")).toBeUndefined();
+  });
+});

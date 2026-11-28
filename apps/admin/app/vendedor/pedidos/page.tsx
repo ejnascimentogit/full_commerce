@@ -3,8 +3,8 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { OrderAuthorization, SalesOrder } from "@ecommerce/types";
-import { formatItemQuantity, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import type { OrderAuthorization, OrderStatus, SalesOrder } from "@ecommerce/types";
+import { formatItemQuantity, ORDER_BLOCK_REASON_LABEL, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
 import { useVendedorChrome } from "@/components/vendedor/VendedorShell";
@@ -27,22 +27,32 @@ const REFUSAL: Record<string, string> = {
 
 // App do vendedor -> Pedidos: resumo do dia e os pedidos dos clientes da carteira (90 dias), com filtro por situação e
 // detalhe ao tocar. Pedido novo começa pela ficha do cliente (aba Clientes).
-type Filtro = "todos" | "recebidos" | "separacao" | "entrega" | "entregues" | "bloqueados" | "cancelados";
+type Filtro = "todos" | OrderStatus;
 
-// Situação do pedido na linguagem do vendedor. "Pago" não faz sentido para pedido digitado pelo vendedor (o status
-// interno PAID só quer dizer que a empresa recebeu e pode separar); bloqueio financeiro aparece por cima.
-type SellerStage = { key: Exclude<Filtro, "todos">; label: string; tone: string; step: number };
+// Situação do pedido (mesmo fluxo do ERP): Bloqueado -> Liberado -> Montado -> Faturado -> Em entrega -> Entregue.
+// Pagamento não é status (é do financeiro); o bloqueio mostra o motivo.
+const TONE: Record<OrderStatus, string> = {
+  BLOCKED: "bg-red-600 text-white",
+  RELEASED: "bg-sky-50 text-sky-700",
+  ASSEMBLED: "bg-violet-50 text-violet-700",
+  INVOICED: "bg-indigo-50 text-indigo-700",
+  OUT_FOR_DELIVERY: "bg-amber-50 text-amber-700",
+  DELIVERED: "bg-green-50 text-green-700",
+  CANCELLED: "bg-slate-100 text-slate-500",
+};
+type SellerStage = { key: OrderStatus; label: string; tone: string; step: number };
 function sellerStage(o: SalesOrder): SellerStage {
-  if (o.status === "CANCELLED") return { key: "cancelados", label: "Cancelado", tone: "bg-red-50 text-red-700", step: -1 };
-  if (o.status === "REFUNDED") return { key: "cancelados", label: "Devolvido", tone: "bg-red-50 text-red-700", step: -1 };
-  if (o.financialHold && o.financialStatus === "rejected") return { key: "bloqueados", label: "⚠ Bloqueado no financeiro", tone: "bg-red-600 text-white", step: 0 };
-  if (o.financialHold) return { key: "bloqueados", label: "Aguardando financeiro", tone: "bg-amber-100 text-amber-800", step: 0 };
-  if (o.status === "PREPARING") return { key: "separacao", label: "Em separação", tone: "bg-violet-50 text-violet-700", step: 1 };
-  if (o.status === "OUT_FOR_DELIVERY") return { key: "entrega", label: "Saiu para entrega", tone: "bg-amber-50 text-amber-700", step: 2 };
-  if (o.status === "DELIVERED") return { key: "entregues", label: "Entregue", tone: "bg-green-50 text-green-700", step: 3 };
-  return { key: "recebidos", label: "Recebido pela empresa", tone: "bg-sky-50 text-sky-700", step: 0 };
+  const step = STEPS_STATUS.indexOf(o.status);
+  if (o.status === "BLOCKED") {
+    const reasons = o.blockReasons?.length ? o.blockReasons : o.financialHold ? (["financeiro"] as const) : [];
+    const why = reasons.map((r) => SHORT_REASON[r]).join(", ");
+    return { key: "BLOCKED", label: `Bloqueado${why ? ` · ${why}` : ""}`, tone: TONE.BLOCKED, step: -1 };
+  }
+  return { key: o.status, label: ORDER_STATUS_LABEL[o.status], tone: TONE[o.status], step };
 }
-const STEPS = ["Recebido", "Em separação", "Saiu para entrega", "Entregue"];
+const SHORT_REASON: Record<string, string> = { financeiro: "financeiro", pagamento: "pagamento", estoque: "estoque", cadastro: "cadastro" };
+const STEPS_STATUS: OrderStatus[] = ["RELEASED", "ASSEMBLED", "INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"];
+const STEPS = STEPS_STATUS.map((st) => ORDER_STATUS_LABEL[st]);
 
 function sameDay(iso: string, d = new Date()) {
   const x = new Date(iso);
@@ -86,7 +96,7 @@ function PedidosInner() {
     (a) => a.status === "pending" || (a.status === "rejected" && Date.now() - new Date(a.decidedAt ?? a.createdAt).getTime() < 15 * 86_400_000),
   );
 
-  const valid = (o: SalesOrder) => o.status !== "CANCELLED" && o.status !== "REFUNDED";
+  const valid = (o: SalesOrder) => o.status !== "CANCELLED";
   const today = (orders ?? []).filter((o) => sameDay(o.createdAt) && valid(o));
   const month = (orders ?? []).filter((o) => {
     const d = new Date(o.createdAt);
@@ -135,12 +145,13 @@ function PedidosInner() {
         {(
           [
             ["todos", "Todos"],
-            ["recebidos", "Recebidos"],
-            ["separacao", "Em separação"],
-            ["entrega", "Saiu p/ entrega"],
-            ["entregues", "Entregues"],
-            ["bloqueados", "Financeiro"],
-            ["cancelados", "Cancelados"],
+            ["BLOCKED", "Bloqueados"],
+            ["RELEASED", "Liberados"],
+            ["ASSEMBLED", "Montados"],
+            ["INVOICED", "Faturados"],
+            ["OUT_FOR_DELIVERY", "Em entrega"],
+            ["DELIVERED", "Entregues"],
+            ["CANCELLED", "Cancelados"],
           ] as [Filtro, string][]
         )
           .filter(([id]) => id === "todos" || id === filtro || (orders ?? []).some((o) => sellerStage(o).key === id))
@@ -407,7 +418,7 @@ function PedidosInner() {
               </div>
               <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${sellerStage(open).tone}`}>{sellerStage(open).label}</span>
             </div>
-            {sellerStage(open).step >= 0 && (
+            {open.status !== "CANCELLED" && (
               <ol className="flex items-start mt-4" aria-label="Andamento do pedido">
                 {STEPS.map((label, i) => {
                   const step = sellerStage(open).step;
@@ -427,6 +438,19 @@ function PedidosInner() {
                   );
                 })}
               </ol>
+            )}
+            {open.status === "BLOCKED" && (open.blockReasons ?? []).some((r) => r !== "financeiro") && (
+              <div className="mt-3 rounded-lg p-3 text-sm bg-red-50 border border-red-300 text-red-800">
+                <p className="font-semibold">⛔ Pedido bloqueado: ainda não foi para a logística.</p>
+                <p className="text-xs mt-1">
+                  Motivo:{" "}
+                  {(open.blockReasons ?? [])
+                    .filter((r) => r !== "financeiro")
+                    .map((r) => ORDER_BLOCK_REASON_LABEL[r])
+                    .join(", ")}
+                  .
+                </p>
+              </div>
             )}
             {open.financialHold && (
               <div

@@ -104,20 +104,20 @@ Order {
 
 ## Fluxo de status do pedido
 
-Máquina de estados linear (com desvio possível para cancelamento/estorno em qualquer ponto antes de `DELIVERED`):
+Fluxo operacional (mesmo vocabulário do ERP), com Cancelado possível em qualquer ponto antes de Entregue:
 
 ```
-PENDING → AWAITING_PAYMENT → PAID → PREPARING → OUT_FOR_DELIVERY → DELIVERED
-                                                                  ↘ CANCELLED / REFUNDED
+BLOCKED (Bloqueado) → RELEASED (Liberado) → ASSEMBLED (Montado) → INVOICED (Faturado) → OUT_FOR_DELIVERY (Em entrega) → DELIVERED (Entregue)
+                                                                                                   ↘ CANCELLED
 ```
 
-- `PENDING`: pedido criado, aguardando o cliente escolher/confirmar pagamento.
-- `AWAITING_PAYMENT`: aguardando confirmação do gateway (típico do PIX, que não é instantâneo).
-- `PAID`: pagamento confirmado pelo banco/gateway — dispara a separação do pedido.
-- `PREPARING`: em separação/embalagem — aparece no **painel de pedidos para entrega**.
-- `OUT_FOR_DELIVERY`: saiu para entrega — é o gatilho que o cliente vê no acompanhamento ("saiu para entrega").
-- `DELIVERED`: entregue — fim do fluxo feliz.
-- `CANCELLED` / `REFUNDED`: pode ocorrer a partir de qualquer status anterior a `DELIVERED`.
+- **Pagamento NÃO é status.** Fica em `paymentStatus` (`pending | confirmed | refunded`), atestado pelo financeiro (permissão `financeiro.titulos`, endpoint `POST /admin/orders/:id/payment-confirm`).
+- `BLOCKED` sempre tem motivo(s) em `blockReasons`: `financeiro` (título vencido; libera em Financeiro → Liberação), `pagamento` (loja/app do cliente com PIX ou cartão até o pagamento ser confirmado), `estoque` (item acima do estoque; "estoque conferido" em `POST /admin/orders/:id/release-block`), `cadastro`. Sem motivo nenhum, vira `RELEASED` automaticamente (`releaseBlockReason` / `releaseOrderReason`).
+- Situação inicial: `initialOrderState` (packages/api-client/src/domain.ts) = `orderInitialState` (servidor). Pedido do vendedor não bloqueia por pagamento.
+- Avanço manual no painel: um passo por vez (`nextOrderStatus`); o servidor recusa pular passo ou avançar Bloqueado.
+- `INVOICED` hoje é marcado à mão; emissão de NF (Sefaz/ERP) ainda vai ser definida.
+- Cliente (loja/app) vê `customerOrderStatusLabel`: Bloqueado aparece como "Em análise" ou "Aguardando pagamento", sem expor motivo interno.
+- Status antigos (`PENDING, AWAITING_PAYMENT, PAID, PREPARING, REFUNDED`) só existem na migração (`LEGACY_ORDER_STATUS`).
 
 Toda mudança de status grava uma entrada em `statusHistory` — é isso que alimenta o **painel de pedidos para entrega** (visão interna), a **página de acompanhamento no storefront** e a **tela de acompanhamento no app mobile** (as duas últimas são a mesma visão externa, só em plataformas diferentes) — todas devem ler da mesma fonte, nunca duplicar lógica de status.
 

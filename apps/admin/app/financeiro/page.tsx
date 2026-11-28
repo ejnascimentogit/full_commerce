@@ -11,7 +11,8 @@ import { useAdminAuth } from "@/lib/admin-auth-context";
 // Pedido cancelado/reembolsado não é dinheiro que entrou de verdade — não conta
 // no poder de compra do cliente. Todo o resto (mesmo ainda em preparo/entrega)
 // já foi pago, então conta.
-const COMPLETED_STATUSES = new Set(["PAID", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
+// Pedidos que valem no extrato: liberados em diante (bloqueado e cancelado ficam de fora).
+const COMPLETED_STATUSES = new Set(["RELEASED", "ASSEMBLED", "INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"]);
 
 function money(value: number) {
   return `R$ ${value.toFixed(2).replace(".", ",")}`;
@@ -163,7 +164,7 @@ export default function FinanceiroPage() {
           </div>
         </div>
         <p className="text-sm text-slate-500 mt-1">
-          Extrato de compras por cliente — só pedidos pagos contam (cancelados e reembolsados ficam de fora).
+          Extrato de compras por cliente — contam os pedidos liberados em diante (bloqueados e cancelados ficam de fora).
         </p>
       </div>
 
