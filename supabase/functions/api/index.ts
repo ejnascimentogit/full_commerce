@@ -2124,6 +2124,59 @@ app.get("/admin/sales/customers/:id/orders", async (c) => {
   return c.json(results);
 });
 
+// App do vendedor -> aba Pedidos: pedidos dos clientes da carteira (os digitados pelo vendedor e os que o cliente fez
+// na loja) mais os que ele mesmo digitou, dos últimos 90 dias. Administrador/gerente veem os da empresa toda.
+app.get("/admin/sales/orders", async (c) => {
+  const admin = await requirePerm(c, "pedidos.criar");
+  const portfolio = await salesPortfolio(admin);
+  const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  let customerIds: string[] | null = null;
+  if (portfolio !== null) {
+    if (portfolio.length === 0) {
+      customerIds = [];
+    } else {
+      const list = portfolio.join(",");
+      const { data: mine } = await eco()
+        .from("customers")
+        .select("id")
+        .eq("company_id", admin.company_id)
+        .or(`assigned_staff_id.in.(${list}),assigned_admin_id.in.(${list})`);
+      customerIds = (mine ?? []).map((r) => r.id as string);
+    }
+  }
+  let query = eco()
+    .from("orders")
+    .select("*, customers(name, business_name)")
+    .eq("company_id", admin.company_id)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(150);
+  if (customerIds !== null) {
+    const parts = [`seller_admin_id.eq.${admin.id}`];
+    if (customerIds.length) parts.push(`customer_id.in.(${customerIds.join(",")})`);
+    query = query.or(parts.join(","));
+  }
+  const { data: orders, error } = await query;
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  const ids = (orders ?? []).map((o) => o.id as string);
+  const { data: items } = ids.length ? await eco().from("order_items").select("*").in("order_id", ids) : { data: [] };
+  const byOrder = new Map<string, Row[]>();
+  for (const i of items ?? []) {
+    const list = byOrder.get(i.order_id as string) ?? [];
+    list.push(i);
+    byOrder.set(i.order_id as string, list);
+  }
+  return c.json(
+    (orders ?? []).map((o) => {
+      const cust = (o.customers ?? {}) as Row;
+      return {
+        ...mapOrder({ ...o, order_status_history: [] }, byOrder.get(o.id as string) ?? []),
+        customerName: (cust.business_name as string) || (cust.name as string) || undefined,
+      };
+    }),
+  );
+});
+
 // Tabela de produtos do vendedor: só ativos, já com o preço de promoção automática (o mesmo que o pedido vai cobrar) e o
 // preço de tabela separado, pra tela mostrar "de/por" e o estoque.
 app.get("/admin/sales/products", async (c) => {

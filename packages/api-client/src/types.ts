@@ -30,6 +30,7 @@ import type {
   PermissionKey,
   Promotion,
   Quote,
+  SalesOrder,
   SalesPricingSettings,
   SalesProduct,
   QuoteStatus,
@@ -293,6 +294,8 @@ export interface ApiClient {
   // ---------- Força de vendas (Novo pedido digitado pelo vendedor) — tudo exige pedidos.criar ----------
   /** Carteira de quem está logado: vendedor vê só os clientes vinculados a ele; supervisor, o setor; administrador/gerente, todos. */
   getSalesCustomers(): Promise<Customer[]>;
+  /** App do vendedor, aba Pedidos: pedidos dos clientes da carteira + os que ele digitou, últimos 90 dias. */
+  getSalesOrders(): Promise<SalesOrder[]>;
   /** Últimos pedidos do cliente (aba Histórico da ficha) — só de cliente da carteira. */
   getSalesCustomerOrders(customerId: string): Promise<Order[]>;
   /** Produtos ativos com preço de tabela, promoção automática, estoque e faixa de preço (aba Produtos do pedido). */

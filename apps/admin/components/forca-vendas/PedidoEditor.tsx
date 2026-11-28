@@ -448,7 +448,7 @@ export function PedidoEditor({
         </p>
       )}
 
-      <div className="sticky bottom-0 -mx-4 md:-mx-8 mt-4 bg-white border-t border-slate-200 px-4 md:px-8 py-3 z-20">
+      <div className="sticky bottom-[var(--vnav-h,0px)] -mx-4 md:-mx-8 mt-4 bg-white border-t border-slate-200 px-4 md:px-8 py-3 z-20">
         <div className="flex items-center gap-2">
           <div className="flex-1 min-w-0">
             <p className="text-xs text-slate-500">

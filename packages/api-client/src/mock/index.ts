@@ -33,6 +33,7 @@ import type {
   Order,
   OrderDraft,
   OrderDraftData,
+  SalesOrder,
   SalesPriceLimits,
   SalesPricingSettings,
   SalesProduct,
@@ -785,6 +786,21 @@ export const mockApiClient: ApiClient = {
     await delay();
     const admin = mockCurrentAdmin();
     return customersInPortfolio(listCustomers(), admin.role === "platformAdmin" || admin.isManager ? null : [admin.id]);
+  },
+
+  async getSalesOrders(): Promise<SalesOrder[]> {
+    await delay();
+    const admin = mockCurrentAdmin();
+    const all = admin.role === "platformAdmin" || admin.isManager;
+    const customers = new Map(listCustomers().map((c) => [c.id, c]));
+    return findAllOrders()
+      .filter((o) => all || customers.get(o.customerId)?.assignedStaffId === admin.id || o.sellerName === admin.name)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 150)
+      .map((o) => {
+        const c = customers.get(o.customerId);
+        return { ...o, customerName: c?.businessName || c?.name };
+      });
   },
 
   async getSalesCustomerOrders(customerId: string): Promise<Order[]> {

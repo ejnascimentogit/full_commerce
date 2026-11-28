@@ -417,6 +417,11 @@ export interface SalesOrderLine {
   unitPrice?: number;
 }
 
+/** Pedido na aba Pedidos do app do vendedor: o pedido com o nome do cliente (razão social, se houver). */
+export interface SalesOrder extends Order {
+  customerName?: string;
+}
+
 /** Conteúdo de um rascunho: tudo que o vendedor já preencheu, pra continuar depois de qualquer aparelho. */
 export interface OrderDraftData {
   addressId?: string;

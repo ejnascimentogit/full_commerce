@@ -4,6 +4,7 @@ import type {
   CreateAdminOrderInput,
   OrderDraft,
   OrderDraftData,
+  SalesOrder,
   SalesPricingSettings,
   SalesProduct,
   Activity,
@@ -243,6 +244,7 @@ function createRestApiClient(baseUrl: string): ApiClient {
     convertAdminQuoteToOrder: (id, input) =>
       request<Order>(`/api/admin/quotes/${id}/convert`, { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomers: () => request<Customer[]>("/api/admin/sales/customers", { tokenKey: ADMIN_TOKEN_KEY }),
+    getSalesOrders: () => request<SalesOrder[]>("/api/admin/sales/orders", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomerOrders: (customerId: string) =>
       request<Order[]>(`/api/admin/sales/customers/${customerId}/orders`, { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesProducts: () => request<SalesProduct[]>("/api/admin/sales/products", { tokenKey: ADMIN_TOKEN_KEY }),
