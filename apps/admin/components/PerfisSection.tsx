@@ -65,6 +65,8 @@ function describeAudit(e: AccessAuditEntry): string {
 export function PerfisSection() {
   const [profiles, setProfiles] = useState<AccessProfile[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // Escolhe um perfil por vez: mostra o cartão dele e, ao clicar em Editar, abre a edição no mesmo lugar.
+  const [selectedId, setSelectedId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAudit, setShowAudit] = useState(false);
@@ -80,7 +82,10 @@ export function PerfisSection() {
   function refresh() {
     apiClient
       .getAccessProfiles()
-      .then((list) => setProfiles(list ?? []))
+      .then((list) => {
+        setProfiles(list ?? []);
+        setSelectedId((cur) => (cur && (list ?? []).some((p) => p.id === cur) ? cur : (list ?? [])[0]?.id ?? ""));
+      })
       .catch(() => setError("Não foi possível carregar os perfis."));
     if (showAudit) loadAudit();
   }
@@ -120,7 +125,10 @@ export function PerfisSection() {
     try {
       const body = { name: draft.name, description: draft.description, permissions: draft.permissions };
       if (draft.id) await apiClient.updateAccessProfile(draft.id, body);
-      else await apiClient.createAccessProfile(body);
+      else {
+        const created = await apiClient.createAccessProfile(body);
+        if (created?.id) setSelectedId(created.id);
+      }
       setDraft(null);
       refresh();
     } catch (err) {
@@ -135,6 +143,7 @@ export function PerfisSection() {
     setError(null);
     try {
       await apiClient.deleteAccessProfile(p.id);
+      setSelectedId("");
       refresh();
     } catch (err) {
       setError(errorText(err, "Não foi possível excluir o perfil."));
@@ -160,6 +169,27 @@ export function PerfisSection() {
       </p>
 
       {error && <p className="text-sm text-red-600 mb-3">{error}</p>}
+
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <label htmlFor="perfil-escolha" className="text-sm font-medium text-slate-700">
+          Perfil
+        </label>
+        <select
+          id="perfil-escolha"
+          value={selectedId}
+          onChange={(e) => {
+            setSelectedId(e.target.value);
+            setDraft(null);
+          }}
+          className="flex-1 min-w-48 border border-slate-300 rounded-md px-3 py-2 text-sm bg-white"
+        >
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} — {p.memberCount} {p.memberCount === 1 ? "pessoa" : "pessoas"}
+            </option>
+          ))}
+        </select>
+      </div>
 
       {draft && (
         <form onSubmit={handleSave} className="border border-brand-200 rounded-lg p-4 mb-4 space-y-4 bg-brand-50/30">
@@ -267,7 +297,7 @@ export function PerfisSection() {
       )}
 
       <div className="space-y-3">
-        {profiles.map((p) => {
+        {profiles.filter((p) => p.id === selectedId && !draft).map((p) => {
           const count = p.permissions.length;
           return (
             <div key={p.id} className="border border-slate-200 rounded-lg p-4">
