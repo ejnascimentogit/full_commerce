@@ -308,3 +308,13 @@ Fica em **Comercial → Área de vendas** e só o administrador edita. São trê
 - **Pagamento** não é status. Aparece no pedido como *Pagamento pendente / confirmado / estornado*.
 - **App do vendedor:** mostra os mesmos status, com o motivo do bloqueio e a barra de andamento.
 - **Loja e app do cliente:** mostram "Em análise" ou "Aguardando pagamento" e, depois, Pedido confirmado, Em separação, Nota fiscal emitida, Saiu para entrega e Entregue.
+
+### Portal de vendas (Comercial → Portal de vendas)
+
+- **Autorização** (permissão *Autorizar preço de pedido*): pedidos do vendedor com preço fora da faixa ou divergente, para autorizar ou não. O filtro **Todos** também mostra os pedidos do vendedor que passaram direto, sem divergência. O endereço antigo `/comercial/autorizacoes` abre esta aba.
+- **Gestão de vendas** (permissão *Ver pedidos*):
+  - **Filtros:** período (hoje, 7 dias, mês, 90 dias) e origem (vendedores ou loja).
+  - **Números:** vendido, pedidos, ticket médio, clientes atendidos e quantos pedidos estão bloqueados.
+  - **Gráficos:** vendas por dia e ranking por vendedor, supervisor, gerente, rota, estado ou cidade, com a opção de ver em tabela.
+  - **Visibilidade:** cada pessoa vê só a própria carteira, como em todo o painel.
+- **Liberação financeira** continua no **Financeiro**, por separação de funções: quem autoriza preço (comercial) não libera crédito (financeiro). No portal, o número de bloqueados leva à lista de pedidos.
