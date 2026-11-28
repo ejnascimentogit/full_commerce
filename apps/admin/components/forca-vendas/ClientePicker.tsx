@@ -48,7 +48,13 @@ export function ClientePicker({
               return (
                 <li key={d.id} className="bg-white border border-amber-300 rounded-lg p-3 flex items-center gap-3">
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-900 truncate">{customer?.name ?? "Cliente fora da carteira"}</p>
+                    <p className="text-sm font-medium text-slate-900 truncate">
+                      {(d.data.returnIssues?.length || d.data.returnMessage) && <span className="text-red-600">⚠ </span>}
+                      {customer?.name ?? "Cliente fora da carteira"}
+                    </p>
+                    {(d.data.returnIssues?.length || d.data.returnMessage) && (
+                      <p className="text-xs text-red-700">Voltou da empresa: corrigir e transmitir</p>
+                    )}
                     <p className="text-xs text-slate-500">
                       {d.data.items.length} {d.data.items.length === 1 ? "item" : "itens"} · salvo em {shortDate(d.updatedAt)}
                     </p>

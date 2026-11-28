@@ -50,7 +50,7 @@ export {
   todayInSaoPaulo,
 } from "./receivables";
 export type { ReceivableSituation } from "./receivables";
-export { createOfflineSalesApi, isNetworkError, memoryStore } from "./offline-sales";
+export { createOfflineSalesApi, issuesFromError, isNetworkError, memoryStore } from "./offline-sales";
 export type { KeyValueStore, OfflineSales, OfflineState, QueuedOrder, QueuedResult, QueueMeta, SalesApi, SyncResult } from "./offline-sales";
 export {
   customersInPortfolio,

@@ -495,6 +495,25 @@ export interface SalesOrderLine {
   discountPercent: number;
   /** Preço unitário digitado pelo vendedor. Quando presente, vale ele (o % é só reflexo); precisa ficar dentro da faixa do produto. */
   unitPrice?: number;
+  /** Preço de tabela que o vendedor via ao digitar (da última sincronização). Se a empresa mudou o preço, o pedido volta
+   * com "preço divergente" pra ele rever, em vez de passar com preço desatualizado. */
+  listPriceSeen?: number;
+}
+
+/** Status de retorno: uma divergência de item que fez o servidor recusar o pedido. */
+export interface OrderIssue {
+  productId: string;
+  sku?: string;
+  name: string;
+  /** PRICE_CHANGED (preço da empresa mudou), PRICE_BELOW_MIN, PRICE_ABOVE_MAX, PRODUCT_NOT_FOUND, INVALID_QUANTITY, INVALID_PRICE. */
+  code: string;
+  /** Preço que o vendedor passou. */
+  sentPrice?: number;
+  /** Preço de tabela na empresa agora. */
+  companyPrice?: number;
+  minPrice?: number;
+  maxPrice?: number;
+  message: string;
 }
 
 /** Pedido na aba Pedidos do app do vendedor: o pedido com o nome do cliente (razão social, se houver). */
@@ -509,6 +528,10 @@ export interface OrderDraftData {
   installments?: number;
   note?: string;
   items: SalesOrderLine[];
+  /** Pedido que voltou recusado (status de retorno): as divergências a corrigir antes de transmitir de novo. */
+  returnIssues?: OrderIssue[];
+  /** Motivo geral da recusa, quando não é de item (ex.: cliente bloqueado, pedido mínimo). */
+  returnMessage?: string;
 }
 
 export interface OrderDraft {

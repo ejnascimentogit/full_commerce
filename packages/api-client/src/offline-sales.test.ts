@@ -198,3 +198,19 @@ describe("botão Sincronizar", () => {
     expect(api.createAdminOrder.mock.invocationCallOrder[0]).toBeLessThan(api.getSalesSync.mock.invocationCallOrder[0]);
   });
 });
+
+describe("status de retorno", () => {
+  it("guarda as divergências item a item e leva pro rascunho pra corrigir", async () => {
+    const { api, offlineApi } = setup();
+    api.setOnline(false);
+    await offlineApi.api.createAdminOrder(input());
+    api.setOnline(true);
+    const issue = { productId: "p1", sku: "100011", name: "Arroz", code: "PRICE_CHANGED", sentPrice: 10, companyPrice: 11, message: "Preço divergente" };
+    api.createAdminOrder.mockImplementationOnce(() => Promise.reject(Object.assign(new Error("PRICE_CHANGED"), { details: { issues: [issue] } })));
+    await offlineApi.sync();
+    const [failed] = offlineApi.getState().queue;
+    expect(failed.issues).toEqual([issue]);
+    const draft = await offlineApi.queuedToDraft(failed.id);
+    expect(draft?.data.returnIssues).toEqual([issue]);
+  });
+});

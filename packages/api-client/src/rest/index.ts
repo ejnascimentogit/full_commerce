@@ -122,7 +122,8 @@ function createRestApiClient(baseUrl: string): ApiClient {
     }
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      throw new Error(body?.error?.code ?? `API error ${res.status} on ${path}`);
+      // details: dados estruturados do erro (ex.: divergências item a item do pedido recusado — status de retorno).
+      throw Object.assign(new Error(body?.error?.code ?? `API error ${res.status} on ${path}`), { details: body?.error?.details });
     }
     if (res.status === 204) return undefined as T;
     return res.json() as Promise<T>;

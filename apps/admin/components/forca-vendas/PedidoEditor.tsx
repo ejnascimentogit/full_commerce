@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { AdminUser, Customer, Order, OrderDraft, PaymentMethod, SalesOrderLine, SalesProduct, StoreSettings } from "@ecommerce/types";
+import type { AdminUser, Customer, Order, OrderDraft, OrderIssue, PaymentMethod, SalesOrderLine, SalesProduct, StoreSettings } from "@ecommerce/types";
 import {
   customerNumber,
   discountFromPrice,
   formatProductQuantity,
+  issuesFromError,
   lineDiscountPercent,
   lineNetPrice,
   lineSubtotal,
@@ -27,6 +28,16 @@ import { useSalesApi } from "./sales-api-context";
 type PedidoTab = "cabecalho" | "produtos" | "promocoes" | "itens" | "totais" | "alertas";
 
 const UNIT_LABEL: Record<string, string> = { un: "un", kg: "kg", cx: "cx" };
+
+// Status de retorno: como mostrar cada tipo de divergência de item.
+const ISSUE_LABEL: Record<string, string> = {
+  PRICE_CHANGED: "Preço divergente: a empresa mudou o preço.",
+  PRICE_BELOW_MIN: "Preço abaixo do mínimo permitido (desconto acima do máximo).",
+  PRICE_ABOVE_MAX: "Preço acima do máximo permitido (acréscimo acima do máximo).",
+  PRODUCT_NOT_FOUND: "Produto inativo ou fora de linha: remova do pedido.",
+  INVALID_QUANTITY: "Quantidade inválida.",
+  INVALID_PRICE: "Preço inválido.",
+};
 
 // Mensagens para os códigos que o servidor pode devolver ao enviar (o resto já aparece antes, na aba Alertas).
 const SERVER_ERRORS: Record<string, string> = {
@@ -95,6 +106,11 @@ export function PedidoEditor({
   const [editing, setEditing] = useState<SalesProduct | null>(null);
   const [busy, setBusy] = useState<"draft" | "send" | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  // Status de retorno: divergências que o servidor devolveu (pedido recusado). Cada item marcado precisa ser revisto
+  // (tocar e atualizar, ou remover) antes de transmitir de novo.
+  const [issues, setIssues] = useState<OrderIssue[]>(draft?.data.returnIssues ?? []);
+  const [returnMessage, setReturnMessage] = useState<string | undefined>(draft?.data.returnMessage);
+  const issueByProduct = useMemo(() => new Map(issues.map((i) => [i.productId, i])), [issues]);
 
   const productsById = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
   const qtyInOrder = useMemo(() => new Map(lines.map((l) => [l.productId, l.quantity])), [lines]);
@@ -113,6 +129,13 @@ export function PedidoEditor({
           subtotal: totals.subtotal,
           minOrderValue: settings.minOrderValue,
         }).concat(
+          issues.map((i) => ({
+            level: "error" as const,
+            code: `RETURN_${i.code}`,
+            message: `${i.name}${i.sku ? ` (cód. ${i.sku})` : ""}: ${i.message} Toque no item para corrigir.`,
+            productId: i.productId,
+          })),
+        ).concat(
           financeBlocked
             ? [
                 {
@@ -141,6 +164,7 @@ export function PedidoEditor({
   const promoProducts = (products ?? []).filter((p) => p.promoPrice != null && p.promoPrice < p.listPrice);
 
   function upsertLine(line: SalesOrderLine) {
+    setIssues((current) => current.filter((i) => i.productId !== line.productId));
     setLines((current) => {
       const exists = current.some((l) => l.productId === line.productId);
       return exists ? current.map((l) => (l.productId === line.productId ? line : l)) : [...current, line];
@@ -149,11 +173,20 @@ export function PedidoEditor({
   }
 
   function removeLine(productId: string) {
+    setIssues((current) => current.filter((i) => i.productId !== productId));
     setLines((current) => current.filter((l) => l.productId !== productId));
   }
 
   function draftData() {
-    return { addressId, paymentMethod, installments: paymentMethod === "credit" ? installments : undefined, note: note.trim() || undefined, items: lines };
+    return {
+      addressId,
+      paymentMethod,
+      installments: paymentMethod === "credit" ? installments : undefined,
+      note: note.trim() || undefined,
+      items: lines,
+      returnIssues: issues.length ? issues : undefined,
+      returnMessage,
+    };
   }
 
   async function saveDraft() {
@@ -188,7 +221,12 @@ export function PedidoEditor({
           paymentMethod,
           installments: paymentMethod === "credit" ? installments : undefined,
           note: note.trim() || undefined,
-          items: lines,
+          // Cada item leva o preço que o vendedor viu (tabela e líquido): se a empresa mudou o preço desde a sincronização,
+          // o pedido volta com "preço divergente" em vez de passar com valor desatualizado.
+          items: lines.map((l) => {
+            const p = productsById.get(l.productId);
+            return p ? { ...l, unitPrice: lineNetPrice(p, l), listPriceSeen: salesBasePrice(p) } : l;
+          }),
           draftId,
         },
         // Só usado se cair na fila (sem sinal): mostra de quem é e quanto vale enquanto não sobe.
@@ -198,6 +236,13 @@ export function PedidoEditor({
       onSent(order);
     } catch (err) {
       const code = err instanceof Error ? err.message : "";
+      const returned = issuesFromError(err);
+      if (returned.length) {
+        setIssues(returned);
+        setTab("itens");
+        setMessage({ tone: "error", text: "Pedido não sincronizado: revise os itens marcados em vermelho e transmita de novo." });
+        return;
+      }
       setMessage({ tone: "error", text: SERVER_ERRORS[code] ?? (code === "UNAUTHENTICATED" ? "Sua sessão expirou. Entre de novo." : "Não deu para enviar o pedido. Tente de novo.") });
     } finally {
       setBusy(null);
@@ -218,6 +263,47 @@ export function PedidoEditor({
         </div>
         {draftId && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 shrink-0">Rascunho</span>}
       </div>
+
+      {(issues.length > 0 || returnMessage) && (
+        <div className="bg-red-50 border border-red-300 rounded-lg p-3 mb-3 text-sm">
+          <p className="font-semibold text-red-800">⚠️ Status de retorno: pedido não sincronizado</p>
+          <p className="text-xs text-red-700 mb-2">Por favor, edite o pedido e transmita de novo.</p>
+          {returnMessage && !issues.length && <p className="text-xs text-red-800">{SERVER_ERRORS[returnMessage] ?? returnMessage}</p>}
+          <ul className="space-y-2">
+            {issues.map((i) => (
+              <li key={i.productId} className="bg-white border border-red-200 rounded-md p-2">
+                <p className="text-xs font-semibold text-slate-900">
+                  {i.sku ? `Cód. ${i.sku} · ` : ""}
+                  {i.name}
+                </p>
+                <p className="text-xs text-red-700">{ISSUE_LABEL[i.code] ?? i.message}</p>
+                {i.companyPrice != null && (
+                  <p className="text-xs text-slate-700 mt-0.5">
+                    Preço na empresa: <strong>{money(i.companyPrice)}</strong>
+                    {i.sentPrice != null && (
+                      <>
+                        {" "}
+                        · Preço no pedido: <strong className="text-red-700">{money(i.sentPrice)}</strong>
+                      </>
+                    )}
+                    {i.minPrice != null && i.maxPrice != null && i.minPrice !== i.maxPrice && (
+                      <span className="text-slate-500">
+                        {" "}
+                        · faixa {money(i.minPrice)} a {money(i.maxPrice)}
+                      </span>
+                    )}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+          {issues.length === 0 && returnMessage && (
+            <button type="button" onClick={() => setReturnMessage(undefined)} className="text-xs text-red-800 underline mt-2">
+              Já corrigi
+            </button>
+          )}
+        </div>
+      )}
 
       <Tabs
         tabs={[
@@ -382,8 +468,8 @@ export function PedidoEditor({
               const p = productsById.get(line.productId);
               if (!p) {
                 return (
-                  <li key={line.productId} className="px-4 py-3 flex items-center gap-3 text-sm">
-                    <span className="flex-1 text-red-700">Produto indisponível</span>
+                  <li key={line.productId} className="px-4 py-3 flex items-center gap-3 text-sm bg-red-50 border-l-4 border-red-500">
+                    <span className="flex-1 text-red-700">⚠ {issueByProduct.get(line.productId)?.name ?? "Produto"} indisponível: remova do pedido</span>
                     <button type="button" onClick={() => removeLine(line.productId)} className="text-slate-500 hover:text-red-600">
                       Remover
                     </button>
@@ -392,11 +478,21 @@ export function PedidoEditor({
               }
               const unit = lineNetPrice(p, line);
               const pct = lineDiscountPercent(p, line);
+              const issue = issueByProduct.get(line.productId);
               return (
-                <li key={line.productId}>
+                <li key={line.productId} className={issue ? "bg-red-50 border-l-4 border-red-500" : ""}>
                   <button type="button" onClick={() => setEditing(p)} className="w-full text-left px-4 py-3 hover:bg-slate-50 flex items-center gap-3">
                     <span className="flex-1 min-w-0">
-                      <span className="block text-sm font-medium text-slate-900 truncate">{p.name}</span>
+                      <span className="block text-sm font-medium text-slate-900 truncate">
+                        {issue && <span className="text-red-600">⚠ </span>}
+                        {p.name}
+                      </span>
+                      {issue && (
+                        <span className="block text-xs text-red-700">
+                          {ISSUE_LABEL[issue.code] ?? issue.message}
+                          {issue.companyPrice != null && ` · empresa ${money(issue.companyPrice)}`} — toque para corrigir
+                        </span>
+                      )}
                       <span className="block text-xs text-slate-500">
                         {formatProductQuantity(p, line.quantity)} × {money(unit)}/{UNIT_LABEL[p.unitType] ?? p.unitType}
                         {pct > 0 && <span className="text-green-700"> · −{pct.toString().replace(".", ",")}%</span>}
@@ -498,6 +594,7 @@ export function PedidoEditor({
       {editing && (
         <ItemSheet
           product={editing}
+          issue={issueByProduct.get(editing.id)}
           line={lines.find((l) => l.productId === editing.id)}
           onClose={() => setEditing(null)}
           onSave={(line) => {
@@ -529,23 +626,27 @@ function Row({ label, value, strong, tone }: { label: string; value: string; str
 function ItemSheet({
   product,
   line,
+  issue,
   onClose,
   onSave,
   onRemove,
 }: {
   product: SalesProduct;
   line?: SalesOrderLine;
+  /** Divergência do status de retorno neste item: abre já com o preço atual da empresa e mostra o anterior. */
+  issue?: OrderIssue;
   onClose: () => void;
   onSave: (line: SalesOrderLine) => void;
   onRemove: () => void;
 }) {
   const { base, min: minPrice, max: maxPrice } = salesPriceRange(product);
   const limits = product.priceLimits;
-  const initialPrice = line ? lineNetPrice(product, line) : base;
+  const priceChanged = issue?.code === "PRICE_CHANGED";
+  const initialPrice = priceChanged ? base : line ? lineNetPrice(product, line) : base;
   const [quantity, setQuantity] = useState(String(line?.quantity ?? 1));
   const [price, setPrice] = useState(initialPrice.toFixed(2).replace(".", ","));
-  const [discount, setDiscount] = useState(String(line ? lineDiscountPercent(product, line) : 0).replace(".", ","));
-  const [mode, setMode] = useState<"price" | "pct">(line?.unitPrice != null ? "price" : "pct");
+  const [discount, setDiscount] = useState(String(line && !priceChanged ? lineDiscountPercent(product, line) : 0).replace(".", ","));
+  const [mode, setMode] = useState<"price" | "pct">(line?.unitPrice != null && !priceChanged ? "price" : "pct");
 
   // "49,90", "1.234,50" e "49.90" (teclado com ponto) viram número.
   const parse = (v: string) => Number(v.includes(",") ? v.replace(/\./g, "").replace(",", ".") : v);
@@ -598,6 +699,12 @@ function ItemSheet({
         aria-label={product.name}
       >
         <h3 className="text-base font-semibold text-slate-900">{product.name}</h3>
+        {issue && (
+          <p className="text-xs text-red-700 bg-red-50 rounded-md px-2 py-1.5 my-2">
+            ⚠ {issue.message}
+            {priceChanged && issue.sentPrice != null && ` Preço que estava no pedido: ${money(issue.sentPrice)}. Já preenchido com o preço atual da empresa.`}
+          </p>
+        )}
         <p className="text-xs text-slate-500 mb-4">
           Cód. {product.sku}
           {product.packaging ? ` · Embalagem ${product.packaging}` : ""} · Estoque {product.stock} · Tabela {money(base)}/{UNIT_LABEL[product.unitType] ?? product.unitType}

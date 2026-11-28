@@ -30,6 +30,7 @@ import type {
   CreateAdminOrderInput,
   Customer,
   CustomerFinance,
+  OrderIssue,
   SalesSnapshot,
   Receivable,
   ReceivableInput,
@@ -955,25 +956,46 @@ export const mockApiClient: ApiClient = {
       todayInSaoPaulo(),
     );
     if (finance.blocked && !readSalesPricing().allowBlockedCustomerOrders) throw new Error("CUSTOMER_BLOCKED");
-    const items: OrderItem[] = input.items.map((line) => {
+    // Status de retorno: confere todos os itens e devolve as divergências juntas (igual ao servidor).
+    const issues: OrderIssue[] = [];
+    const items: OrderItem[] = input.items.flatMap((line) => {
       const product = findProductById(line.productId);
-      if (!product) throw new Error("PRODUCT_NOT_FOUND");
+      if (!product || product.status !== "active") {
+        issues.push({ productId: line.productId, sku: product?.sku, name: product?.name ?? "Produto", code: "PRODUCT_NOT_FOUND", message: "Produto inativo ou fora de linha. Tire do pedido." });
+        return [];
+      }
       const sales = { listPrice: unitPriceOf(product), priceLimits: mockPriceLimits(product) };
       const range = salesPriceRange(sales);
       const listPrice = range.base;
       const unitPrice = lineNetPrice(sales, line);
-      if (unitPrice < range.min) throw new Error("PRICE_BELOW_MIN");
-      if (unitPrice > range.max) throw new Error("PRICE_ABOVE_MAX");
+      const issueBase = { productId: product.id, sku: product.sku, name: product.name, sentPrice: unitPrice, companyPrice: listPrice, minPrice: range.min, maxPrice: range.max };
+      if (line.listPriceSeen != null && Math.abs(Math.round(line.listPriceSeen * 100) / 100 - listPrice) >= 0.01) {
+        issues.push({ ...issueBase, code: "PRICE_CHANGED", message: `Preço divergente: na empresa está ${listPrice.toFixed(2)}, no pedido ${unitPrice.toFixed(2)}.` });
+        return [];
+      }
+      if (unitPrice < range.min) {
+        issues.push({ ...issueBase, code: "PRICE_BELOW_MIN", message: `Desconto acima do máximo. Preço mínimo ${range.min.toFixed(2)}.` });
+        return [];
+      }
+      if (unitPrice > range.max) {
+        issues.push({ ...issueBase, code: "PRICE_ABOVE_MAX", message: `Acréscimo acima do máximo. Preço máximo ${range.max.toFixed(2)}.` });
+        return [];
+      }
       const discountPercent = lineDiscountPercent(sales, line);
       const weight = product.isVariableWeight ? product.avgWeight ?? 1 : packSizeOf(product);
-      return {
-        ...buildOrderItem(product, line.quantity),
-        unitPrice,
-        estimatedSubtotal: Math.round(unitPrice * weight * line.quantity * 100) / 100,
-        listPrice,
-        discountPercent: discountPercent || undefined,
-      };
+      return [
+        {
+          ...buildOrderItem(product, line.quantity),
+          unitPrice,
+          estimatedSubtotal: Math.round(unitPrice * weight * line.quantity * 100) / 100,
+          listPrice,
+          discountPercent: discountPercent || undefined,
+        },
+      ];
     });
+    if (issues.length) {
+      throw Object.assign(new Error(issues.length === 1 ? issues[0].code : "ORDER_ITEMS_REJECTED"), { details: { issues } });
+    }
     const subtotal = items.reduce((sum, i) => sum + i.estimatedSubtotal, 0);
     const settings = getSettings();
     if (settings.minOrderValue && subtotal < settings.minOrderValue) throw new Error("BELOW_MIN_ORDER_VALUE");

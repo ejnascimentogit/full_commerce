@@ -15,6 +15,7 @@ function ClientesInner() {
   return (
     <NovoPedidoFlow
       initialCustomerId={params.get("cliente") ?? undefined}
+      initialDraftId={params.get("rascunho") ?? undefined}
       orderHref={(order) => `/vendedor/pedidos?pedido=${order.id}`}
       onStepChange={onStepChange}
     />

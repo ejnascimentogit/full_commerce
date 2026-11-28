@@ -31,6 +31,7 @@ export function NovoPedidoFlow({
   orderHref,
   onStepChange,
   initialCustomerId,
+  initialDraftId,
 }: {
   /** Link do botão "Ver pedido" depois de enviar. */
   orderHref: (order: Order) => string;
@@ -38,6 +39,8 @@ export function NovoPedidoFlow({
   onStepChange?: (kind: "clientes" | "ficha" | "pedido" | "enviado") => void;
   /** Abre direto a ficha deste cliente (ex.: vindo da aba Pedidos do app). */
   initialCustomerId?: string;
+  /** Abre direto este rascunho no pedido (ex.: "Editar pedido" de um pedido que voltou no status de retorno). */
+  initialDraftId?: string;
 }) {
   const { user } = useAdminAuth();
   const api = useSalesApi();
@@ -101,6 +104,14 @@ export function NovoPedidoFlow({
   useEffect(() => {
     onStepChange?.(step.kind);
   }, [step.kind, onStepChange]);
+
+  useEffect(() => {
+    if (!initialDraftId || step.kind !== "clientes") return;
+    const draft = drafts.find((d) => d.id === initialDraftId);
+    const customer = draft && customers.find((c) => c.id === draft.customerId);
+    if (draft && customer) setStep({ kind: "pedido", customer, draft, financeBlocked: customer.financeBlocked });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao carregar a carteira e os rascunhos
+  }, [drafts, customers, initialDraftId]);
 
   useEffect(() => {
     if (!initialCustomerId || step.kind !== "clientes") return;

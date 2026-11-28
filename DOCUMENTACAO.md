@@ -238,3 +238,11 @@ Cada pessoa da equipe (`staff`) tem um **perfil de acesso**; o administrador da 
 - **Compatibilidade:** o login e `/admin/auth/me` devolvem `effectivePermissions` (o que a tela nova usa) e, por compatibilidade com telas antigas ainda publicadas, a lista antiga `permissions` derivada dela (a aba aparece se a pessoa pode qualquer coisa dentro dela). `userCan(user, chave)` (`packages/api-client/src/permissions-catalog.ts`) usa a permissão efetiva e cai na lista antiga se ela não vier (modo mock).
 - **Dois catálogos, um teste:** o servidor (Deno) e a tela (`permissions-catalog.ts`) têm cada um a sua cópia do catálogo; `supabase/functions/api/catalog.test.ts` falha se as permissões, as dependências ou a tradução das abas antigas divergirem. Para uma permissão nova: servidor (`permissions.ts`), tela (`permissions-catalog.ts` e o tipo `PermissionKey` em `packages/types`), a rota e a linha em `routes.test.ts`.
 - **Fora do escopo / pendente:** esconder também os botões de ação em Departamentos e Fornecedores (hoje a permissão é "gerenciar", tudo ou nada); Atividades continua com a regra própria de setor/supervisor/gerente; não há aprovação de cadastro de cliente (decisão: quem cadastra já tem acesso para executar).
+
+
+### Status de retorno (pedido recusado pela empresa)
+
+- Ao transmitir, cada item leva o preço que o vendedor viu (`listPriceSeen`). Se a empresa mudou o preço depois da última sincronização, ou se o preço passou dos limites de desconto ou acréscimo, o servidor recusa o pedido (422) e devolve, para cada item, o código, a descrição, o preço da empresa e o preço do pedido.
+- No app, em **Pedidos → No aparelho**, o pedido recusado aparece em vermelho com ⚠ e o selo **Retorno**. Tocar nele abre o **status de retorno** com os itens divergentes e a mensagem "O pedido não foi sincronizado. Por favor, edite o pedido". O botão **Editar pedido** abre o pedido como rascunho com os itens marcados.
+- Ao abrir um item com preço divergente, o preço atual da empresa já vem preenchido. Enquanto houver item marcado, o envio fica bloqueado na aba Alertas.
+- Depois de transmitido, o pedido não pode mais ser alterado pelo app, só pela empresa.

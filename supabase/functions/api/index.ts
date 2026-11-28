@@ -49,10 +49,13 @@ function eco() {
 class ApiError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message?: string) {
+  /** Detalhes estruturados opcionais (ex.: divergências item a item de um pedido recusado). */
+  details?: unknown;
+  constructor(status: number, code: string, message?: string, details?: unknown) {
     super(message ?? code);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -103,7 +106,9 @@ app.use(
 app.notFound((c) => c.json({ error: { code: "NOT_FOUND", message: "Rota inexistente" } }, 404));
 
 app.onError((err, c) => {
-  if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message } }, err.status as 400);
+  if (err instanceof ApiError) {
+    return c.json({ error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } }, err.status as 400);
+  }
   console.error(err);
   return c.json({ error: { code: "INTERNAL_ERROR", message: String(err) } }, 500);
 });
@@ -2332,46 +2337,95 @@ app.post("/admin/orders", async (c) => {
   ]);
   const productById = new Map((products ?? []).map((p) => [p.id, p]));
 
-  const items = rawItems.map((i: { productId: string; quantity: number; discountPercent?: number; unitPrice?: number }) => {
+  // Status de retorno: confere TODOS os itens e devolve as divergências juntas (produto, código, descrição, preço da
+  // empresa x preço do pedido), pra o vendedor corrigir tudo de uma vez — em vez de parar no primeiro erro.
+  type Issue = {
+    productId: string;
+    sku?: string;
+    name: string;
+    code: string;
+    sentPrice?: number;
+    companyPrice?: number;
+    minPrice?: number;
+    maxPrice?: number;
+    message: string;
+  };
+  const issues: Issue[] = [];
+  const missingIds = productIds.filter((id: string) => !productById.has(id));
+  const { data: missingRows } = missingIds.length ? await eco().from("products").select("id, sku, name").in("id", missingIds) : { data: [] };
+  const missingById = new Map((missingRows ?? []).map((p) => [p.id, p]));
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+
+  const items = rawItems.flatMap((i: { productId: string; quantity: number; discountPercent?: number; unitPrice?: number; listPriceSeen?: number }) => {
     const product = productById.get(i.productId);
-    if (!product) throw new ApiError(422, "PRODUCT_NOT_FOUND", "Produto inexistente ou inativo.");
+    if (!product) {
+      const old = missingById.get(i.productId);
+      issues.push({
+        productId: i.productId,
+        sku: old?.sku as string | undefined,
+        name: (old?.name as string) ?? "Produto",
+        code: "PRODUCT_NOT_FOUND",
+        message: "Produto inativo ou fora de linha. Tire do pedido.",
+      });
+      return [];
+    }
     const quantity = Number(i.quantity);
-    if (!(quantity > 0)) throw new ApiError(422, "INVALID_QUANTITY", `Quantidade inválida em ${product.name}.`);
+    if (!(quantity > 0)) {
+      issues.push({ productId: product.id, sku: product.sku, name: product.name, code: "INVALID_QUANTITY", message: "Quantidade inválida." });
+      return [];
+    }
     // Espelho do pedido: preço de tabela (já com promoção automática) congelado em list_price; unit_price é o preço
     // líquido que o cliente paga, então todo o resto do sistema (totais, separação, ajuste de peso) segue igual.
     const base = buildOrderItem(product, quantity, autoPromotions);
     const listPrice = Number(base.unit_price);
     // Faixa permitida (proteção de markup): do desconto máximo ao acréscimo máximo do produto (ou padrão da empresa).
     const limits = productPriceLimits(product, settings);
-    const minPrice = Math.round(listPrice * (1 - limits.maxDiscountPercent / 100) * 100) / 100;
-    const maxPrice = Math.round(listPrice * (1 + limits.maxSurchargePercent / 100) * 100) / 100;
+    const minPrice = r2(listPrice * (1 - limits.maxDiscountPercent / 100));
+    const maxPrice = r2(listPrice * (1 + limits.maxSurchargePercent / 100));
     let unitPrice: number;
     if (i.unitPrice != null) {
-      unitPrice = Math.round(Number(i.unitPrice) * 100) / 100;
+      unitPrice = r2(Number(i.unitPrice));
     } else {
       // Só o %: positivo = desconto, negativo = acréscimo.
       const pct = Math.max(-100, Math.min(100, Number(i.discountPercent ?? 0) || 0));
-      unitPrice = Math.round(listPrice * (1 - pct / 100) * 100) / 100;
+      unitPrice = r2(listPrice * (1 - pct / 100));
     }
-    if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new ApiError(422, "INVALID_PRICE", `Preço inválido em ${product.name}.`);
+    const issueBase = { productId: product.id as string, sku: product.sku as string, name: product.name as string, sentPrice: unitPrice, companyPrice: listPrice, minPrice, maxPrice };
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      issues.push({ ...issueBase, code: "INVALID_PRICE", message: "Preço inválido." });
+      return [];
+    }
+    // Preço de tabela mudou na empresa desde que o vendedor sincronizou (pedido feito sem sinal): volta pra ele rever.
+    if (i.listPriceSeen != null && Math.abs(r2(Number(i.listPriceSeen)) - listPrice) >= 0.01) {
+      issues.push({ ...issueBase, code: "PRICE_CHANGED", message: `Preço divergente: na empresa está ${listPrice.toFixed(2)}, no pedido ${unitPrice.toFixed(2)}.` });
+      return [];
+    }
     if (unitPrice < minPrice) {
-      throw new ApiError(422, "PRICE_BELOW_MIN", `${product.name}: desconto acima do máximo (${limits.maxDiscountPercent}%, preço mínimo ${minPrice.toFixed(2)}).`);
+      issues.push({ ...issueBase, code: "PRICE_BELOW_MIN", message: `Desconto acima do máximo (${limits.maxDiscountPercent}%). Preço mínimo ${minPrice.toFixed(2)}.` });
+      return [];
     }
     if (unitPrice > maxPrice) {
-      throw new ApiError(422, "PRICE_ABOVE_MAX", `${product.name}: acréscimo acima do máximo (${limits.maxSurchargePercent}%, preço máximo ${maxPrice.toFixed(2)}).`);
+      issues.push({ ...issueBase, code: "PRICE_ABOVE_MAX", message: `Acréscimo acima do máximo (${limits.maxSurchargePercent}%). Preço máximo ${maxPrice.toFixed(2)}.` });
+      return [];
     }
     const discountPercent = listPrice > 0 ? Math.round((1 - unitPrice / listPrice) * 10000) / 100 : 0;
     const estimatedSubtotal = product.is_variable_weight
       ? unitPrice * Number(product.avg_weight ?? 1) * quantity
       : unitPrice * quantity * packSizeOf(product);
-    return {
-      ...base,
-      unit_price: unitPrice,
-      estimated_subtotal: Math.round(estimatedSubtotal * 100) / 100,
-      list_price: listPrice,
-      discount_percent: discountPercent,
-    };
+    return [
+      {
+        ...base,
+        unit_price: unitPrice,
+        estimated_subtotal: r2(estimatedSubtotal),
+        list_price: listPrice,
+        discount_percent: discountPercent,
+      },
+    ];
   });
+  if (issues.length) {
+    // Código do 1º problema (compatível com quem só lê o código) + a lista completa em details.
+    throw new ApiError(422, issues.length === 1 ? issues[0].code : "ORDER_ITEMS_REJECTED", "Pedido não sincronizado: revise os itens.", { issues });
+  }
   const subtotal = Math.round(items.reduce((sum: number, i: { estimated_subtotal: number }) => sum + i.estimated_subtotal, 0) * 100) / 100;
   const { discount, shipping, total } = await calculateOrderTotals(companyId, customer.document_type as string, subtotal, null, []);
 

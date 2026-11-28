@@ -1,4 +1,4 @@
-import type { CreateAdminOrderInput, Order, OrderDraft, OrderDraftData, SalesSnapshot } from "@ecommerce/types";
+import type { CreateAdminOrderInput, Order, OrderDraft, OrderDraftData, OrderIssue, SalesSnapshot } from "@ecommerce/types";
 import type { ApiClient } from "./types";
 
 // App do vendedor sem internet. Embrulha as chamadas da força de vendas:
@@ -51,6 +51,14 @@ export interface QueuedOrder {
   status: "pending" | "failed";
   /** Código do erro do servidor quando o envio foi recusado (ex.: PRICE_BELOW_MIN). */
   error?: string;
+  /** Status de retorno: divergências item a item (produto, código, preço da empresa x preço do pedido). */
+  issues?: OrderIssue[];
+}
+
+/** Divergências que vieram junto com a recusa do servidor (vazio se o erro não foi de item). */
+export function issuesFromError(err: unknown): OrderIssue[] {
+  const details = (err as { details?: { issues?: OrderIssue[] } } | null)?.details;
+  return Array.isArray(details?.issues) ? details.issues : [];
 }
 
 export interface OfflineState {
@@ -326,7 +334,8 @@ export function createOfflineSalesApi(options: {
         } catch (err) {
           if (isNetworkError(err)) throw err;
           const error = err instanceof Error ? err.message : "ERRO";
-          await saveQueue(state.queue.map((q) => (q.id === entry.id ? { ...q, status: "failed", error } : q)));
+          const issues = issuesFromError(err);
+          await saveQueue(state.queue.map((q) => (q.id === entry.id ? { ...q, status: "failed", error, issues } : q)));
           result.failed++;
         }
       }
@@ -429,6 +438,8 @@ export function createOfflineSalesApi(options: {
           installments: entry.input.installments,
           note: entry.input.note,
           items: entry.input.items,
+          returnIssues: entry.issues?.length ? entry.issues : undefined,
+          returnMessage: entry.issues?.length ? undefined : entry.error,
         },
       };
       await savePendingDrafts({ ...(await pendingDrafts()), [draftId]: draft });
