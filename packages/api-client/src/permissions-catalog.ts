@@ -18,6 +18,15 @@ export interface PermissionGroup {
 
 export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
+    id: "acesso",
+    label: "Acesso",
+    icon: "🔑",
+    items: [
+      { key: "acesso.adm", label: "Acessar o painel (ADM)", description: "Entra no painel administrativo pelo computador ou pelo navegador do celular." },
+      { key: "acesso.app", label: "Acessar o app de vendas", description: "Entra no app do vendedor (/vendedor), com e sem internet. O mesmo login vale para os dois." },
+    ],
+  },
+  {
     id: "vendas",
     label: "Vendas",
     icon: "🧾",
@@ -68,6 +77,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: "produtos.editar", label: "Criar e editar produtos", description: "Cadastra produtos, preços, estoque e fotos." },
       { key: "clientes.ver", label: "Ver clientes", description: "Consulta os cadastros dos clientes." },
       { key: "clientes.editar", label: "Editar clientes", description: "Altera dados, endereços e situação dos clientes." },
+      {
+        key: "clientes.todos",
+        label: "Ver todos os clientes (fora da carteira)",
+        description: "Sem ela, a pessoa só vê no painel os clientes da carteira dela na Área de vendas (vendedor, equipe do supervisor, supervisores do gerente). Para Financeiro e Atendimento.",
+      },
       { key: "departamentos.gerenciar", label: "Gerenciar departamentos", description: "Cria, altera e remove departamentos (categorias)." },
       { key: "fornecedores.gerenciar", label: "Gerenciar fornecedores", description: "Cadastra e altera os fornecedores (marcas) da loja." },
     ],
@@ -151,6 +165,8 @@ export function userCan(user: UserLike | null | undefined, key: PermissionKey): 
   if (!user) return false;
   if (user.role !== "staff") return true;
   if (user.effectivePermissions) return user.effectivePermissions.includes(key);
+  // Lista antiga por aba: entra no painel e no app e vê todos os clientes (igual ao servidor).
+  if (key === "acesso.adm" || key === "acesso.app" || key === "clientes.todos") return true;
   return (user.permissions ?? []).some((tab) => LEGACY_TABS[tab]?.includes(key));
 }
 

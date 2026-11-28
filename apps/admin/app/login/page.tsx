@@ -23,8 +23,12 @@ export default function LoginPage() {
     try {
       await login(email, password);
       router.push("/");
-    } catch {
-      setError("E-mail ou senha inválidos.");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message === "CHANNEL_FORBIDDEN"
+          ? "Seu usuário não tem acesso ao painel. Entre pelo app de vendas (endereço /vendedor)."
+          : "E-mail ou senha inválidos.",
+      );
       setSubmitting(false);
     }
   }

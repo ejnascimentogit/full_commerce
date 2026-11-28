@@ -54,7 +54,10 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         if (inVendedorApp()) rememberVendedorUser(u);
       })
       // Sem rede (fetch falhou, não é "deslogado"): no app do vendedor usa o usuário guardado.
-      .catch(() => setUser(inVendedorApp() ? savedVendedorUser() : null))
+      .catch((err) =>
+        // Sem acesso a este canal (painel x app): sai, e a tela de entrada explica.
+        setUser(err instanceof Error && err.message === "CHANNEL_FORBIDDEN" ? null : inVendedorApp() ? savedVendedorUser() : null),
+      )
       .finally(() => setLoading(false));
   }, []);
 

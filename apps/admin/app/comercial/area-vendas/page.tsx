@@ -20,11 +20,12 @@ const ERRORS: Record<string, string> = {
   PARENT_REQUIRED: "Escolha o superior.",
   LOGIN_IN_USE: "Esse login já está vinculado a outra pessoa da Área de vendas.",
   LOGIN_NOT_FOUND: "Login não encontrado na Equipe.",
+  ERP_CODE_IN_USE: "Esse código do ERP já está em uso.",
   HAS_ACTIVE_CHILDREN: "Antes de inativar, mude para outro superior a equipe que está abaixo dessa pessoa.",
 };
 const INPUT = "w-full border border-slate-300 rounded-md px-3 py-2 text-sm";
 
-type Form = { id?: string; role: SalesRole; name: string; parentId: string; adminId: string; active: boolean };
+type Form = { id?: string; role: SalesRole; name: string; parentId: string; adminId: string; erpCode: string; active: boolean };
 
 export default function AreaVendasPage() {
   const { user } = useAdminAuth();
@@ -53,8 +54,8 @@ export default function AreaVendasPage() {
     setError(null);
     setForm(
       p
-        ? { id: p.id, role: p.role, name: p.name, parentId: p.parentId ?? "", adminId: p.adminId ?? "", active: p.active }
-        : { role: tab, name: "", parentId: "", adminId: "", active: true },
+        ? { id: p.id, role: p.role, name: p.name, parentId: p.parentId ?? "", adminId: p.adminId ?? "", erpCode: p.erpCode ?? "", active: p.active }
+        : { role: tab, name: "", parentId: "", adminId: "", erpCode: "", active: true },
     );
   }
 
@@ -64,7 +65,7 @@ export default function AreaVendasPage() {
     setBusy(true);
     setError(null);
     try {
-      const input = { name: form.name, parentId: form.parentId || undefined, adminId: form.adminId || null };
+      const input = { name: form.name, parentId: form.parentId || undefined, adminId: form.adminId || null, erpCode: form.erpCode.trim() || null };
       if (form.id) await apiClient.updateSalesPerson(form.id, { ...input, active: form.active });
       else await apiClient.createSalesPerson(form.role, input);
       setForm(null);
@@ -127,6 +128,7 @@ export default function AreaVendasPage() {
             <thead>
               <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
                 <th className="px-4 py-2">Código</th>
+                <th className="px-4 py-2">ERP</th>
                 <th className="px-4 py-2">Nome</th>
                 {meta.parent && <th className="px-4 py-2">{meta.parentLabel}</th>}
                 {tab === "vendedor" && <th className="px-4 py-2">Gerente</th>}
@@ -147,6 +149,7 @@ export default function AreaVendasPage() {
                     className={`border-b border-slate-100 ${canEdit ? "cursor-pointer hover:bg-slate-50" : ""} ${p.active ? "" : "text-slate-400"}`}
                   >
                     <td className="px-4 py-2.5 font-mono">{salesCode(p)}</td>
+                    <td className="px-4 py-2.5 text-slate-500">{p.erpCode ?? "—"}</td>
                     <td className="px-4 py-2.5 font-medium">{p.name}</td>
                     {meta.parent && <td className="px-4 py-2.5">{salesLabel(parent)}</td>}
                     {tab === "vendedor" && <td className="px-4 py-2.5">{salesLabel(grand)}</td>}
@@ -187,6 +190,12 @@ export default function AreaVendasPage() {
                 Nome
               </label>
               <input id="sp-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={INPUT} autoFocus />
+            </div>
+            <div>
+              <label htmlFor="sp-erp" className="block text-sm font-medium text-slate-700 mb-1">
+                Código no ERP <span className="text-slate-400 font-normal">(opcional)</span>
+              </label>
+              <input id="sp-erp" value={form.erpCode} onChange={(e) => setForm({ ...form, erpCode: e.target.value })} placeholder="Ex.: 1025" className={INPUT} />
             </div>
             {formMeta.parent && (
               <div>

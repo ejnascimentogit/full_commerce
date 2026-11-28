@@ -99,7 +99,7 @@ app.use(
   cors({
     origin: async (origin) => ((await isAllowedOrigin(origin)) ? origin : ALLOWED_ORIGINS[0]),
     allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Client-Channel"],
   }),
 );
 
@@ -144,7 +144,23 @@ async function requireAdmin(c: Context) {
     const { data: profile, error: profileError } = await eco().from("access_profiles").select("*").eq("id", data.profile_id).maybeSingle();
     data.profile_permissions = profileError ? [] : profilePermissionList(profile);
   }
+  assertChannel(c, data);
   return data;
+}
+
+// Canal: o painel (ADM) e o app do vendedor mandam o cabeçalho X-Client-Channel. Equipe só entra no canal que a
+// permissão libera (acesso.adm / acesso.app). É controle de entrada; o que protege os dados continuam sendo as
+// permissões por ação e a carteira, conferidas em cada rota.
+function assertChannel(c: Context, admin: Row) {
+  if (admin.role !== "staff") return;
+  const channel = c.req.header("X-Client-Channel") === "app" ? "acesso.app" : "acesso.adm";
+  if (!staffPermissions(admin).has(channel)) {
+    throw new ApiError(
+      403,
+      "CHANNEL_FORBIDDEN",
+      channel === "acesso.app" ? "Seu usuário não tem acesso ao app de vendas." : "Seu usuário não tem acesso ao painel. Use o app de vendas.",
+    );
+  }
 }
 
 // Só o admin da empresa 1 (fullcommerce, quem opera a plataforma) pode
@@ -1584,7 +1600,10 @@ app.post("/admin/auth/login", async (c) => {
   const { data: user } = await db().auth.getUser(token);
   const { data: adminUser } = await eco().from("admin_users").select("*").eq("auth_user_id", user.user!.id).maybeSingle();
   if (!adminUser) throw new ApiError(401, "INVALID_CREDENTIALS");
+  if (adminUser.active === false) throw new ApiError(401, "INVALID_CREDENTIALS");
   const profile = adminUser.profile_id ? await fetchProfile(adminUser.company_id, adminUser.profile_id) : null;
+  if (adminUser.role === "staff" && adminUser.profile_id) adminUser.profile_permissions = profile ? profilePermissionList(profile) : [];
+  assertChannel(c, adminUser);
   // refreshToken: só o app do vendedor guarda (pra renovar o acesso sozinho e conseguir mandar a fila de pedidos
   // depois de horas sem sinal). O painel ignora e continua com o token de 1 hora.
   return c.json({ token, refreshToken: session.refresh_token, adminUser: mapAdminUser(adminUser, profile) });
@@ -1845,7 +1864,11 @@ app.patch("/regions/:id", async (c) => {
 
 app.get("/admin/customers", async (c) => {
   const admin = await requireAnyPerm(c, ["clientes.ver", "financeiro.ver"]);
-  const { data: customers, error } = await eco().from("customers").select("*").eq("company_id", admin.company_id).order("created_at", { ascending: false });
+  const filter = await adminCustomerFilter(admin);
+  if (filter === "") return c.json([]);
+  let customersQuery = eco().from("customers").select("*").eq("company_id", admin.company_id).order("created_at", { ascending: false });
+  if (filter) customersQuery = customersQuery.or(filter);
+  const { data: customers, error } = await customersQuery;
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   const results = await Promise.all(
     (customers ?? []).map(async (cust) => {
@@ -1929,6 +1952,8 @@ app.post("/admin/customers", async (c) => {
 app.patch("/admin/customers/:id", async (c) => {
   const admin = await requirePerm(c, "clientes.editar");
   const patch = await c.req.json();
+  const visible = await adminCustomerIds(admin);
+  if (visible && !visible.has(c.req.param("id"))) throw new ApiError(404, "NOT_FOUND");
   const row: Record<string, unknown> = {};
   if ("name" in patch) row.name = patch.name;
   if ("phone" in patch) row.phone = patch.phone;
@@ -1968,7 +1993,11 @@ app.get("/admin/orders", async (c) => {
   if (status) query = query.eq("status", status);
   if (admin.role === "vendorAdmin") query = query.eq("order_items.vendor_id", admin.vendor_id);
   const { data: orders } = await query;
-  const uniqueOrders = [...new Map((orders ?? []).map((o) => [o.id, o])).values()];
+  // Carteira: sem "Ver todos os clientes", só pedidos dos clientes da carteira (e os que a pessoa digitou).
+  const visible = await adminCustomerIds(admin);
+  const uniqueOrders = [...new Map((orders ?? []).map((o) => [o.id, o])).values()].filter(
+    (o) => !visible || visible.has(o.customer_id as string) || o.seller_admin_id === admin.id,
+  );
   const results = await Promise.all(
     uniqueOrders.map(async (o) => {
       const { data: items } = await eco().from("order_items").select("*").eq("order_id", o.id);
@@ -1983,6 +2012,8 @@ app.get("/admin/orders/:id", async (c) => {
   const admin = await requirePerm(c, "pedidos.ver");
   const { data: order } = await eco().from("orders").select("*").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
   if (!order) throw new ApiError(404, "NOT_FOUND");
+  const visible = await adminCustomerIds(admin);
+  if (visible && !visible.has(order.customer_id as string) && order.seller_admin_id !== admin.id) throw new ApiError(404, "NOT_FOUND");
   const { data: items } = await eco().from("order_items").select("*").eq("order_id", order.id);
   if (admin.role === "vendorAdmin" && !(items ?? []).some((i) => i.vendor_id === admin.vendor_id)) throw new ApiError(403, "FORBIDDEN");
   const { data: history } = await eco().from("order_status_history").select("*").eq("order_id", order.id);
@@ -2150,6 +2181,25 @@ function inPortfolio(customer: Row, portfolio: Portfolio): boolean {
   if (portfolio === null) return true;
   if (typeof customer.sales_rep_id === "string" && portfolio.reps.includes(customer.sales_rep_id)) return true;
   return [customer.assigned_staff_id, customer.assigned_admin_id].some((id) => typeof id === "string" && portfolio.admins.includes(id));
+}
+
+// Clientes que a pessoa vê no PAINEL: todos (administrador, ou permissão "Ver todos os clientes" — Financeiro,
+// Atendimento) ou só a carteira da Área de vendas. null = todos; senão, o filtro .or() da carteira ("" = nenhum).
+async function adminCustomerFilter(admin: Row): Promise<string | null> {
+  if (admin.role !== "staff") return null;
+  if (staffPermissions(admin).has("clientes.todos")) return null;
+  const portfolio = await salesPortfolio(admin);
+  if (portfolio === null) return null;
+  return portfolioOrFilter(portfolio) ?? "";
+}
+
+// Ids dos clientes visíveis no painel (null = todos).
+async function adminCustomerIds(admin: Row): Promise<Set<string> | null> {
+  const filter = await adminCustomerFilter(admin);
+  if (filter === null) return null;
+  if (!filter) return new Set();
+  const { data } = await eco().from("customers").select("id").eq("company_id", admin.company_id).or(filter);
+  return new Set((data ?? []).map((r) => r.id as string));
 }
 
 // Filtro .or() do PostgREST para os clientes da carteira; null = carteira vazia.
@@ -2808,7 +2858,8 @@ app.get("/admin/receivables", async (c) => {
   if (status === "paid") query = query.eq("paid", true);
   const { data, error } = await query;
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
-  return c.json((data ?? []).map(mapReceivable));
+  const visible = await adminCustomerIds(admin);
+  return c.json((data ?? []).filter((r) => !visible || visible.has(r.customer_id as string)).map(mapReceivable));
 });
 
 app.post("/admin/receivables", async (c) => {
@@ -3006,7 +3057,8 @@ app.get("/admin/financial-holds", async (c) => {
   if (status !== "all") query = query.eq("financial_status", status);
   const { data, error } = await query;
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
-  const rows = data ?? [];
+  const visible = await adminCustomerIds(admin);
+  const rows = (data ?? []).filter((o) => !visible || visible.has(o.customer_id as string));
   const customerIds = [...new Set(rows.map((o) => o.customer_id as string))];
   const summaries = new Map(await Promise.all(customerIds.map(async (id) => [id, await customerFinanceSummary(admin.company_id as string, id)] as const)));
   return c.json(
@@ -3742,6 +3794,7 @@ function mapSalesPerson(p: Row) {
     name: p.name,
     parentId: p.parent_id ?? undefined,
     adminId: p.admin_id ?? undefined,
+    erpCode: p.erp_code ?? undefined,
     active: p.active !== false,
     createdAt: p.created_at,
   };
@@ -3796,6 +3849,16 @@ async function validateSalesPerson(companyId: string, role: string, input: Row, 
       row.admin_id = null;
     }
   }
+  if ("erpCode" in input) {
+    const erp = typeof input.erpCode === "string" ? input.erpCode.trim().slice(0, 30) : "";
+    if (erp) {
+      let q = eco().from("sales_people").select("id, name").eq("company_id", companyId).eq("erp_code", erp);
+      if (selfId) q = q.neq("id", selfId);
+      const { data: taken } = await q.maybeSingle();
+      if (taken) throw new ApiError(422, "ERP_CODE_IN_USE", `Código do ERP já usado por ${taken.name}.`);
+    }
+    row.erp_code = erp || null;
+  }
   if ("active" in input) row.active = input.active !== false;
   return row;
 }
@@ -3812,7 +3875,12 @@ app.post("/admin/sales-team", async (c) => {
   const input = await c.req.json();
   const role = String(input.role ?? "");
   if (!(role in SALES_PARENT_ROLE)) throw new ApiError(422, "INVALID_ROLE");
-  const row = await validateSalesPerson(admin.company_id as string, role, { name: input.name, parentId: input.parentId, adminId: input.adminId ?? null });
+  const row = await validateSalesPerson(admin.company_id as string, role, {
+    name: input.name,
+    parentId: input.parentId,
+    adminId: input.adminId ?? null,
+    erpCode: input.erpCode ?? null,
+  });
   const { data, error } = await eco()
     .from("sales_people")
     .insert({ ...row, company_id: admin.company_id, role, code: 0 })

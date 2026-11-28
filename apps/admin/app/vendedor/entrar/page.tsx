@@ -30,8 +30,12 @@ export default function VendedorEntrarPage() {
     try {
       await login(email.trim(), password, { keepSignedIn: true });
       router.replace("/vendedor/pedidos");
-    } catch {
-      setError("E-mail ou senha inválidos.");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message === "CHANNEL_FORBIDDEN"
+          ? "Seu usuário não tem acesso ao app de vendas. Fale com o administrador."
+          : "E-mail ou senha inválidos.",
+      );
       setSubmitting(false);
     }
   }

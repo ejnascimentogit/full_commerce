@@ -110,6 +110,10 @@ function createRestApiClient(baseUrl: string): ApiClient {
     return refreshing;
   }
 
+  function clientChannel(): "app" | "adm" {
+    return typeof window !== "undefined" && window.location.pathname.startsWith("/vendedor") ? "app" : "adm";
+  }
+
   async function request<T>(path: string, init?: RequestInit & { tokenKey?: string }, retried = false): Promise<T> {
     const { tokenKey, ...rest } = init ?? {};
     const token = tokenKey ? getToken(tokenKey) : null;
@@ -118,6 +122,8 @@ function createRestApiClient(baseUrl: string): ApiClient {
       headers: {
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        // Canal (painel ou app do vendedor): o servidor só deixa entrar quem tem acesso.adm / acesso.app.
+        ...(path.startsWith("/api/admin") ? { "X-Client-Channel": clientChannel() } : {}),
         ...rest.headers,
       },
     });

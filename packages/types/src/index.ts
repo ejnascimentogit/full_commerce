@@ -22,6 +22,9 @@ export type AdminPermissionKey =
  * Nomes e descrições para a tela: packages/api-client/src/permissions-catalog.ts.
  */
 export type PermissionKey =
+  | "acesso.adm"
+  | "acesso.app"
+  | "clientes.todos"
   | "pedidos.ver"
   | "pedidos.status"
   | "pedidos.ajustar"
@@ -588,6 +591,8 @@ export interface SalesPerson {
   parentId?: string;
   /** Login da Equipe vinculado (opcional). */
   adminId?: string;
+  /** Código no ERP (ex.: CODUSUR do WinThor), para integração. Opcional, não repete na empresa. */
+  erpCode?: string;
   active: boolean;
   createdAt: string;
 }
@@ -596,6 +601,7 @@ export interface SalesPersonInput {
   name: string;
   parentId?: string;
   adminId?: string | null;
+  erpCode?: string | null;
   active?: boolean;
 }
 

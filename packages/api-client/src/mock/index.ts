@@ -650,6 +650,7 @@ export const mockApiClient: ApiClient = {
       name: input.name.trim(),
       parentId: role === "gerente" ? undefined : input.parentId,
       adminId: input.adminId || undefined,
+      erpCode: input.erpCode?.trim() || undefined,
       active: true,
       createdAt: new Date().toISOString(),
     };
@@ -667,6 +668,7 @@ export const mockApiClient: ApiClient = {
       ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
       ...(patch.parentId !== undefined ? { parentId: patch.parentId } : {}),
       ...(patch.adminId !== undefined ? { adminId: patch.adminId || undefined } : {}),
+      ...(patch.erpCode !== undefined ? { erpCode: patch.erpCode?.trim() || undefined } : {}),
       ...(patch.active !== undefined ? { active: patch.active } : {}),
     };
     validateMockSalesPerson(next.role, next, all, id);
@@ -1360,6 +1362,8 @@ function validateMockSalesPerson(role: SalesRole, input: Partial<SalesPersonInpu
   const parentRole = role === "vendedor" ? "supervisor" : role === "supervisor" ? "gerente" : null;
   if (parentRole && !all.some((p) => p.id === input.parentId && p.role === parentRole)) throw new Error("PARENT_REQUIRED");
   if (input.adminId && all.some((p) => p.adminId === input.adminId && p.id !== selfId)) throw new Error("LOGIN_IN_USE");
+  const erp = input.erpCode?.trim();
+  if (erp && all.some((p) => p.erpCode === erp && p.id !== selfId)) throw new Error("ERP_CODE_IN_USE");
 }
 /** Carteira pela Área de vendas: logins + vendedores abaixo de quem está logado (null = todos). */
 function mockPortfolio(admin: { id: string; role: string; isManager?: boolean }): { admins: string[]; reps: string[] } | null {
