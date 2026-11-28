@@ -86,6 +86,11 @@ export function PedidosTab() {
                   {order.origin === "painel" && (
                     <span className="block text-xs font-normal text-slate-400">Vendedor: {order.sellerName ?? "painel"}</span>
                   )}
+                  {order.financialHold && (
+                    <span className="inline-block mt-0.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                      Aguardando financeiro
+                    </span>
+                  )}
                 </td>
                 <td className="px-4 py-2.5 text-slate-500 font-mono text-xs">{customerNumber(customer?.code)}</td>
                 <td className="px-4 py-2.5 text-slate-700">

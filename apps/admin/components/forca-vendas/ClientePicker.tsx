@@ -108,6 +108,7 @@ export function ClientePicker({
                       </span>
                     </span>
                     {c.status !== "active" && <span className="text-xs px-2 py-0.5 rounded-full bg-red-50 text-red-700">Inativo</span>}
+                    {c.financeBlocked && <span className="text-xs px-2 py-0.5 rounded-full bg-red-600 text-white shrink-0">Bloqueado</span>}
                     <span className="text-slate-400" aria-hidden>
                       ›
                     </span>

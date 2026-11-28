@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Customer, DeliveryRegion, Order, StoreSettings } from "@ecommerce/types";
-import { customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import type { Customer, CustomerFinance, DeliveryRegion, Order, StoreSettings } from "@ecommerce/types";
+import { daysBetween, RECEIVABLE_SITUATION_LABEL, receivableSituation, todayInSaoPaulo, customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { Card, daysSince, Field, planLabel, shortDate, Tabs } from "./shared";
 import { useSalesApi } from "./sales-api-context";
 
-type FichaTab = "cadastro" | "plano" | "endereco" | "historico";
+type FichaTab = "cadastro" | "plano" | "endereco" | "financeiro" | "historico";
 
 // Passo 2: conferir o cadastro antes de digitar (igual à ficha do cliente nos apps de força de vendas). Só leitura:
 // corrigir cadastro continua sendo em Clientes, por quem tem permissão.
@@ -21,12 +21,34 @@ export function FichaCliente({
   customer: Customer;
   settings: StoreSettings | null;
   regions: DeliveryRegion[];
-  onStart: () => void;
+  /** Recebe o financeiro do cliente (ou null se não deu pra carregar) — o pedido avisa quando vai ficar retido. */
+  onStart: (finance: CustomerFinance | null) => void;
   onBack: () => void;
 }) {
   const [tab, setTab] = useState<FichaTab>("cadastro");
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const [finance, setFinance] = useState<CustomerFinance | null | undefined>(undefined);
+  const [blockedPopup, setBlockedPopup] = useState(false);
   const api = useSalesApi();
+
+  // Financeiro do cliente: títulos e se está bloqueado (título vencido sem baixa). null = não deu pra carregar.
+  useEffect(() => {
+    setFinance(undefined);
+    api
+      .getSalesCustomerFinance(customer.id)
+      .then((f) => setFinance(f ?? null))
+      .catch(() => setFinance(null));
+  }, [customer.id, api]);
+
+  // Iniciar pedido: cliente bloqueado e a empresa não aceita pedido nessa situação -> aviso e não inicia.
+  function start() {
+    if (finance?.summary.blocked && !finance.allowBlockedCustomerOrders) {
+      setBlockedPopup(true);
+      return;
+    }
+    onStart(finance ?? null);
+  }
+  const today = todayInSaoPaulo();
 
   useEffect(() => {
     setOrders(null);
@@ -58,6 +80,9 @@ export function FichaCliente({
           <span className={`px-2 py-0.5 rounded-full ${region ? "bg-slate-100 text-slate-700" : "bg-amber-50 text-amber-700"}`}>
             {region ? `Rota: ${region.name}` : "Sem rota de entrega"}
           </span>
+          {finance?.summary.blocked && (
+            <span className="px-2 py-0.5 rounded-full bg-red-600 text-white font-medium">Bloqueado: título vencido</span>
+          )}
         </div>
       </div>
 
@@ -66,6 +91,12 @@ export function FichaCliente({
           { id: "cadastro", label: "Cadastro" },
           { id: "plano", label: "Plano de pagamento" },
           { id: "endereco", label: "Endereço de entrega", badge: customer.addresses.length, badgeTone: "neutral" },
+          {
+            id: "financeiro",
+            label: "Financeiro",
+            badge: finance?.summary.overdueCount || finance?.summary.openCount || 0,
+            badgeTone: finance?.summary.overdueCount ? "error" : "neutral",
+          },
           { id: "historico", label: "Histórico", badge: orders?.length ?? 0, badgeTone: "neutral" },
         ]}
         active={tab}
@@ -134,6 +165,100 @@ export function FichaCliente({
           ))
         ))}
 
+      {tab === "financeiro" &&
+        (finance === undefined ? (
+          <p className="text-sm text-slate-500">Carregando…</p>
+        ) : finance === null ? (
+          <Card>
+            <p className="text-sm text-slate-500">Não deu para carregar o financeiro agora. Sem internet, ele aparece se você já abriu esta ficha com sinal.</p>
+          </Card>
+        ) : (
+          <>
+            <div
+              className={`rounded-lg p-3 mb-3 text-sm ${
+                finance.summary.blocked ? "bg-red-50 border border-red-200 text-red-800" : "bg-green-50 border border-green-200 text-green-800"
+              }`}
+            >
+              {finance.summary.blocked ? (
+                <>
+                  <p className="font-semibold">Cliente bloqueado</p>
+                  <p className="text-xs mt-0.5">
+                    {finance.summary.overdueCount} {finance.summary.overdueCount === 1 ? "título vencido" : "títulos vencidos"} sem baixa ·{" "}
+                    {money(finance.summary.overdueTotal)} · mais antigo há {finance.summary.maxDaysOverdue}{" "}
+                    {finance.summary.maxDaysOverdue === 1 ? "dia" : "dias"}.{" "}
+                    {finance.allowBlockedCustomerOrders
+                      ? "O pedido pode ser enviado, mas fica aguardando liberação do financeiro."
+                      : "Não é possível iniciar pedido: contate o financeiro da empresa."}
+                  </p>
+                </>
+              ) : (
+                <p className="font-semibold">Sem pendência financeira vencida</p>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 mb-3">
+              <Stat label="Em aberto" value={`${money(finance.summary.openTotal)} (${finance.summary.openCount})`} />
+              <Stat label="Vencido" value={`${money(finance.summary.overdueTotal)} (${finance.summary.overdueCount})`} />
+            </div>
+            {finance.receivables.length === 0 ? (
+              <Card>
+                <p className="text-sm text-slate-500">Nenhum título lançado para este cliente.</p>
+              </Card>
+            ) : (
+              <ul className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+                {finance.receivables.map((r) => {
+                  const situation = receivableSituation(r, today);
+                  return (
+                    <li key={r.id} className="px-4 py-3 text-sm">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-medium text-slate-900">{r.documentNumber}</span>
+                        <span
+                          className={`text-xs px-2 py-0.5 rounded-full ${
+                            situation === "pago"
+                              ? "bg-green-50 text-green-700"
+                              : situation === "vencido"
+                                ? "bg-red-50 text-red-700"
+                                : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {situation === "vencido"
+                            ? `Vencido há ${daysBetween(r.dueDate, today)} ${daysBetween(r.dueDate, today) === 1 ? "dia" : "dias"}`
+                            : RECEIVABLE_SITUATION_LABEL[situation]}
+                        </span>
+                      </div>
+                      <dl className="grid grid-cols-3 gap-x-3 gap-y-1 mt-1.5 text-xs">
+                        <div>
+                          <dt className="text-slate-500">Vencimento</dt>
+                          <dd className="text-slate-900">{isoToBr(r.dueDate)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-500">Valor</dt>
+                          <dd className="text-slate-900">{money(r.amount)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-500">Pago</dt>
+                          <dd className={r.paid ? "text-green-700 font-medium" : "text-slate-900"}>{r.paid ? "Sim" : "Não"}</dd>
+                        </div>
+                        {r.paid && (
+                          <>
+                            <div>
+                              <dt className="text-slate-500">Valor pago</dt>
+                              <dd className="text-slate-900">{r.paidAmount != null ? money(r.paidAmount) : "—"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-slate-500">Data pagamento</dt>
+                              <dd className="text-slate-900">{r.paidAt ? isoToBr(r.paidAt) : "—"}</dd>
+                            </div>
+                          </>
+                        )}
+                      </dl>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        ))}
+
       {tab === "historico" && (
         <>
           <div className="grid grid-cols-3 gap-2 mb-3">
@@ -168,15 +293,47 @@ export function FichaCliente({
       <div className="sticky bottom-[var(--vnav-h,0px)] -mx-4 md:-mx-8 mt-4 bg-white border-t border-slate-200 px-4 md:px-8 py-3 flex justify-end z-20">
         <button
           type="button"
-          onClick={onStart}
+          onClick={start}
           disabled={customer.status !== "active" || customer.addresses.length === 0}
           className="w-full sm:w-auto bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-medium px-6 py-2.5 rounded-md"
         >
           Iniciar pedido
         </button>
       </div>
+
+      {blockedPopup && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6" onClick={() => setBlockedPopup(false)}>
+          <div className="bg-white rounded-xl p-6 max-w-sm w-full text-center" role="alertdialog" aria-label="Cliente bloqueado" onClick={(e) => e.stopPropagation()}>
+            <p className="text-4xl mb-2" aria-hidden>
+              🔒
+            </p>
+            <h3 className="text-lg font-semibold text-slate-900">Cliente bloqueado</h3>
+            <p className="text-sm text-slate-600 mt-2">Favor contatar o financeiro da empresa.</p>
+            {finance && (
+              <p className="text-xs text-slate-500 mt-2">
+                {finance.summary.overdueCount} {finance.summary.overdueCount === 1 ? "título vencido" : "títulos vencidos"} ·{" "}
+                {money(finance.summary.overdueTotal)}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setBlockedPopup(false);
+                setTab("financeiro");
+              }}
+              className="mt-5 w-full bg-brand-600 text-white font-medium rounded-md py-2.5"
+            >
+              Ok, ver títulos
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+function isoToBr(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

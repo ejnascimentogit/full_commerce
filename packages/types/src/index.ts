@@ -27,6 +27,8 @@ export type PermissionKey =
   | "pedidos.ajustar"
   | "pedidos.criar"
   | "pedidos.alterar_plano"
+  | "financeiro.titulos"
+  | "financeiro.liberar"
   | "orcamentos.ver"
   | "orcamentos.responder"
   | "orcamentos.converter"
@@ -203,6 +205,8 @@ export interface Customer {
   preferredPaymentMethod?: PaymentMethod;
   /** Vendedor/atendente (AdminUser role "staff") vinculado a este cliente -- usado pelo modo de atribuicao "vendedor_vinculado" das Atividades Automaticas (ver StoreSettings.atividadeAutoModoAtribuicao). Ausente = sem vendedor vinculado, cai pro comportamento manual pra esse cliente especifico. */
   assignedStaffId?: string;
+  /** Só na carteira do vendedor (GET /admin/sales/customers): tem título vencido sem baixa. */
+  financeBlocked?: boolean;
   createdAt: string;
   /** Por onde o cadastro nasceu: "loja" (o próprio cliente se cadastrou) ou "painel" (alguém da equipe cadastrou pela tela de Clientes). Ausente = loja. */
   createdVia?: "loja" | "painel";
@@ -387,6 +391,11 @@ export interface Order {
   sellerName?: string;
   /** Observação do vendedor no pedido. */
   note?: string;
+  /** Pedido de cliente bloqueado (título vencido) enviado com a configuração que permite: fica aguardando liberação do
+   * financeiro e não avança para separação até ser liberado. */
+  financialHold?: boolean;
+  financialReleasedAt?: string;
+  financialReleasedBy?: string;
 }
 
 // ---------- Força de vendas (Novo pedido digitado pelo vendedor) ----------
@@ -405,8 +414,66 @@ export interface SalesPriceLimits {
   maxSurchargePercent: number;
 }
 
-/** Padrão da empresa para a faixa de preço (Configurações -> Força de vendas). Só o administrador lê e altera. */
-export type SalesPricingSettings = SalesPriceLimits;
+/** Configurações da força de vendas (Configurações -> Força de vendas). Só o administrador lê e altera. */
+export interface SalesPricingSettings extends SalesPriceLimits {
+  /** Cliente bloqueado (título vencido sem baixa): true = o vendedor envia e o pedido fica aguardando liberação do
+   * financeiro; false = nem inicia o pedido ("Cliente bloqueado, favor contatar o financeiro"). */
+  allowBlockedCustomerOrders: boolean;
+}
+
+// ---------- Contas a receber (títulos do cliente) ----------
+
+/** Título a receber (boleto, duplicata, parcela) lançado no Full Commerce pelo financeiro. */
+export interface Receivable {
+  id: string;
+  customerId: string;
+  customerName?: string;
+  orderId?: string;
+  /** Nº do título/boleto/duplicata. */
+  documentNumber: string;
+  issueDate: string; // AAAA-MM-DD
+  dueDate: string; // AAAA-MM-DD
+  amount: number;
+  /** Já teve baixa (pago)? */
+  paid: boolean;
+  paidAmount?: number;
+  paidAt?: string; // AAAA-MM-DD
+  paymentMethod?: string;
+  note?: string;
+  createdByName?: string;
+  paidByName?: string;
+  createdAt: string;
+}
+
+export interface ReceivableInput {
+  customerId: string;
+  documentNumber: string;
+  issueDate?: string;
+  dueDate: string;
+  amount: number;
+  orderId?: string;
+  note?: string;
+}
+
+export interface ReceivablesSummary {
+  /** Soma dos títulos sem baixa (vencidos ou não). */
+  openTotal: number;
+  openCount: number;
+  /** Soma dos títulos sem baixa com vencimento antes de hoje. */
+  overdueTotal: number;
+  overdueCount: number;
+  /** Dias de atraso do título vencido mais antigo (0 se nenhum). */
+  maxDaysOverdue: number;
+  /** Tem título vencido sem baixa = cliente bloqueado. */
+  blocked: boolean;
+}
+
+/** Aba Financeiro da ficha do cliente (Novo pedido / app do vendedor). */
+export interface CustomerFinance {
+  receivables: Receivable[];
+  summary: ReceivablesSummary;
+  allowBlockedCustomerOrders: boolean;
+}
 
 export interface SalesOrderLine {
   productId: string;

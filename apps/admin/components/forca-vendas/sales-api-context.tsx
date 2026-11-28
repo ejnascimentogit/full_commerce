@@ -8,6 +8,7 @@ import { apiClient, type SalesApi } from "@ecommerce/api-client";
 const direct: SalesApi = {
   getSalesCustomers: () => apiClient.getSalesCustomers(),
   getSalesCustomerOrders: (id) => apiClient.getSalesCustomerOrders(id),
+  getSalesCustomerFinance: (id) => apiClient.getSalesCustomerFinance(id),
   getSalesProducts: () => apiClient.getSalesProducts(),
   getSalesOrders: () => apiClient.getSalesOrders(),
   getOrderDrafts: () => apiClient.getOrderDrafts(),
