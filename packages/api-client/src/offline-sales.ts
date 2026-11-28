@@ -1,4 +1,4 @@
-import type { CreateAdminOrderInput, Order, OrderDraft, OrderDraftData, SalesSnapshot } from "@ecommerce/types";
+import type { CreateAdminOrderInput, Order, OrderAuthorization, OrderDraft, OrderDraftData, OrderIssue, SalesSnapshot } from "@ecommerce/types";
 import type { ApiClient } from "./types";
 
 // App do vendedor sem internet. Embrulha as chamadas da força de vendas:
@@ -23,6 +23,7 @@ export type SalesApi = Pick<
   | "getSalesCustomerFinance"
   | "getSalesProducts"
   | "getSalesOrders"
+  | "getSalesAuthorizations"
   | "getOrderDrafts"
   | "saveOrderDraft"
   | "deleteOrderDraft"
@@ -39,8 +40,9 @@ export interface QueueMeta {
   itemCount?: number;
 }
 
-/** Pedido devolvido pelo envio: o de verdade, ou um marcador "na fila" (queued) quando estava sem sinal. */
-export type QueuedResult = Order & { queued?: boolean };
+/** Resposta do envio: o pedido gravado, um marcador "na fila" (queued) quando estava sem sinal, ou a autorização
+ * pendente quando o preço caiu no bloqueio comercial. */
+export type QueuedResult = (Order & { queued?: boolean }) | OrderAuthorization;
 
 export interface QueuedOrder {
   /** = clientRequestId do pedido. */
@@ -51,6 +53,14 @@ export interface QueuedOrder {
   status: "pending" | "failed";
   /** Código do erro do servidor quando o envio foi recusado (ex.: PRICE_BELOW_MIN). */
   error?: string;
+  /** Status de retorno: divergências item a item (produto, código, preço da empresa x preço do pedido). */
+  issues?: OrderIssue[];
+}
+
+/** Divergências que vieram junto com a recusa do servidor (vazio se o erro não foi de item). */
+export function issuesFromError(err: unknown): OrderIssue[] {
+  const details = (err as { details?: { issues?: OrderIssue[] } } | null)?.details;
+  return Array.isArray(details?.issues) ? details.issues : [];
 }
 
 export interface OfflineState {
@@ -94,7 +104,7 @@ type CacheEntry<T> = { value: T; at: string };
 
 export function createOfflineSalesApi(options: {
   api: Omit<SalesApi, "createAdminOrder"> & {
-    createAdminOrder(input: CreateAdminOrderInput): Promise<Order>;
+    createAdminOrder(input: CreateAdminOrderInput): Promise<Order | OrderAuthorization>;
     getSalesSync(): Promise<SalesSnapshot>;
   };
   store: KeyValueStore;
@@ -177,6 +187,7 @@ export function createOfflineSalesApi(options: {
     getSalesCustomerFinance: (customerId) => cached(`customerFinance:${customerId}`, () => api.getSalesCustomerFinance(customerId)),
     getSalesProducts: () => cached("products", () => api.getSalesProducts()),
     getSalesOrders: () => cached("orders", () => api.getSalesOrders()),
+    getSalesAuthorizations: () => cached("authorizations", () => api.getSalesAuthorizations()),
     getStoreSettings: () => cached("settings", () => api.getStoreSettings()),
     getRegions: (opts) => cached(`regions:${opts?.includeInactive ? "all" : "active"}`, () => api.getRegions(opts)),
 
@@ -272,7 +283,7 @@ export function createOfflineSalesApi(options: {
     }
   }
 
-  function queuedPlaceholder(entry: QueuedOrder): QueuedResult {
+  function queuedPlaceholder(entry: QueuedOrder): Order & { queued: true } {
     return {
       id: `fila:${entry.id}`,
       orderNumber: "Na fila",
@@ -290,7 +301,7 @@ export function createOfflineSalesApi(options: {
       origin: "painel",
       note: entry.input.note,
       queued: true,
-    } as QueuedResult;
+    } as Order & { queued: true };
   }
 
   // Manda o que ficou no aparelho: exclusões e rascunhos pendentes, depois a fila de pedidos (na ordem em que foram
@@ -326,7 +337,8 @@ export function createOfflineSalesApi(options: {
         } catch (err) {
           if (isNetworkError(err)) throw err;
           const error = err instanceof Error ? err.message : "ERRO";
-          await saveQueue(state.queue.map((q) => (q.id === entry.id ? { ...q, status: "failed", error } : q)));
+          const issues = issuesFromError(err);
+          await saveQueue(state.queue.map((q) => (q.id === entry.id ? { ...q, status: "failed", error, issues } : q)));
           result.failed++;
         }
       }
@@ -359,6 +371,7 @@ export function createOfflineSalesApi(options: {
         put("orders", snap.orders),
         put("drafts", snap.drafts),
       ];
+      if (snap.authorizations) writes.push(put("authorizations", snap.authorizations));
       for (const [id, finance] of Object.entries(snap.finance ?? {})) writes.push(put(`customerFinance:${id}`, finance));
       for (const [id, orders] of Object.entries(snap.customerOrders ?? {})) writes.push(put(`customerOrders:${id}`, orders));
       // Configurações e rotas: chamadas próprias (públicas); se falharem, fica a cópia anterior.
@@ -429,6 +442,8 @@ export function createOfflineSalesApi(options: {
           installments: entry.input.installments,
           note: entry.input.note,
           items: entry.input.items,
+          returnIssues: entry.issues?.length ? entry.issues : undefined,
+          returnMessage: entry.issues?.length ? undefined : entry.error,
         },
       };
       await savePendingDrafts({ ...(await pendingDrafts()), [draftId]: draft });

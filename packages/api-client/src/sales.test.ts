@@ -90,9 +90,9 @@ describe("alertas do Novo pedido", () => {
   it("pedido certinho não tem alerta", () => {
     expect(salesOrderAlerts(base)).toEqual([]);
   });
-  it("desconto acima do máximo do produto bloqueia; acréscimo sem permissão do produto também", () => {
-    expect(salesOrderAlerts({ ...base, lines: [{ productId: "p1", quantity: 2, discountPercent: 6 }] })[0]).toMatchObject({ level: "error", code: "PRICE_BELOW_MIN" });
-    expect(salesOrderAlerts({ ...base, lines: [{ productId: "p1", quantity: 2, discountPercent: -1 }] })[0]).toMatchObject({ level: "error", code: "PRICE_ABOVE_MAX" });
+  it("preço fora da faixa não bloqueia: avisa que vai para autorização do comercial", () => {
+    expect(salesOrderAlerts({ ...base, lines: [{ productId: "p1", quantity: 2, discountPercent: 6 }] })[0]).toMatchObject({ level: "warning", code: "PRICE_BELOW_MIN" });
+    expect(salesOrderAlerts({ ...base, lines: [{ productId: "p1", quantity: 2, discountPercent: -1 }] })[0]).toMatchObject({ level: "warning", code: "PRICE_ABOVE_MAX" });
   });
   it("trocar o plano do cliente: bloqueia sem permissão, só avisa com permissão", () => {
     expect(salesOrderAlerts({ ...base, paymentMethod: "credit" })[0]).toMatchObject({ level: "error", code: "PLAN_CHANGE_FORBIDDEN" });

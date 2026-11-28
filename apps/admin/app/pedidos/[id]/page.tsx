@@ -13,7 +13,6 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
   const { user } = useAdminAuth();
   const [order, setOrder] = useState<Order | null>(null);
   const [advancing, setAdvancing] = useState(false);
-  const [releasing, setReleasing] = useState(false);
   const [editingItems, setEditingItems] = useState(false);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [savingItems, setSavingItems] = useState(false);
@@ -54,15 +53,6 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
   // Pedido de cliente bloqueado aguardando o financeiro: não avança pra separação até ser liberado.
   const heldForFinance = !!order.financialHold;
   const canRelease = user?.role !== "vendorAdmin" && userCan(user, "financeiro.liberar");
-
-  async function release() {
-    setReleasing(true);
-    try {
-      setOrder(await apiClient.releaseOrder(id));
-    } finally {
-      setReleasing(false);
-    }
-  }
 
   async function advance() {
     if (!nextStatus) return;
@@ -151,24 +141,31 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
       {heldForFinance && (
         <div className="bg-amber-50 border border-amber-300 rounded-lg p-4 mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="font-semibold text-amber-900">⏳ Aguardando liberação do financeiro</p>
-            <p className="text-sm text-amber-800">Cliente com título vencido sem baixa. O pedido não vai para separação até ser liberado.</p>
+            <p className="font-semibold text-amber-900">
+              {order.financialStatus === "rejected" ? "⛔ Não liberado pelo financeiro" : "⏳ Aguardando liberação do financeiro"}
+            </p>
+            <p className="text-sm text-amber-800">
+              {order.financialStatus === "rejected"
+                ? `Pedido parado: não segue para separação.${order.financialNote ? ` Observação: ${order.financialNote}` : ""}`
+                : "Cliente com título vencido sem baixa. O pedido não vai para separação até ser liberado."}
+            </p>
           </div>
           {canRelease ? (
-            <button
-              type="button"
-              onClick={release}
-              disabled={releasing}
-              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-md px-4 py-2 text-sm disabled:opacity-50"
+            <Link
+              href="/financeiro/liberacao"
+              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-md px-4 py-2 text-sm"
             >
-              {releasing ? "Liberando..." : "Liberar pedido"}
-            </button>
+              Liberar ou não liberar
+            </Link>
           ) : (
             <p className="text-xs text-amber-800">Só quem tem &ldquo;Liberar pedido de cliente bloqueado&rdquo; libera.</p>
           )}
         </div>
       )}
-      {order.financialReleasedAt && (
+      {order.commercialAuthorizedBy && (
+        <p className="text-xs text-slate-500 -mt-2 mb-4">Preço autorizado pelo comercial ({order.commercialAuthorizedBy}).</p>
+      )}
+      {order.financialReleasedAt && order.financialStatus !== "rejected" && !heldForFinance && (
         <p className="text-xs text-slate-500 -mt-2 mb-4">
           Liberado pelo financeiro{order.financialReleasedBy ? ` (${order.financialReleasedBy})` : ""} em{" "}
           {new Date(order.financialReleasedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}.

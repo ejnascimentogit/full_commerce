@@ -7,6 +7,8 @@ import type {
   Receivable,
   ReceivableInput,
   OrderDraft,
+  OrderAuthorization,
+  FinancialHoldOrder,
   OrderDraftData,
   SalesOrder,
   SalesPricingSettings,
@@ -122,7 +124,8 @@ function createRestApiClient(baseUrl: string): ApiClient {
     }
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      throw new Error(body?.error?.code ?? `API error ${res.status} on ${path}`);
+      // details: dados estruturados do erro (ex.: divergências item a item do pedido recusado — status de retorno).
+      throw Object.assign(new Error(body?.error?.code ?? `API error ${res.status} on ${path}`), { details: body?.error?.details });
     }
     if (res.status === 204) return undefined as T;
     return res.json() as Promise<T>;
@@ -305,15 +308,42 @@ function createRestApiClient(baseUrl: string): ApiClient {
     deleteReceivable: async (id: string) => {
       await request<{ ok: boolean }>(`/api/admin/receivables/${id}`, { method: "DELETE", tokenKey: ADMIN_TOKEN_KEY });
     },
-    releaseOrder: (id: string) => request<Order>(`/api/admin/orders/${id}/release`, { method: "POST", tokenKey: ADMIN_TOKEN_KEY }),
+    releaseOrder: (id: string, note?: string) =>
+      request<Order>(`/api/admin/orders/${id}/release`, { method: "POST", body: JSON.stringify({ note }), tokenKey: ADMIN_TOKEN_KEY }),
+    rejectFinancialOrder: (id: string, note: string) =>
+      request<Order>(`/api/admin/orders/${id}/financial-reject`, { method: "POST", body: JSON.stringify({ note }), tokenKey: ADMIN_TOKEN_KEY }),
+    getFinancialHolds: (status = "pending") =>
+      request<FinancialHoldOrder[]>(`/api/admin/financial-holds?status=${status}`, { tokenKey: ADMIN_TOKEN_KEY }),
+    getOrderAuthorizations: (status = "pending") =>
+      request<OrderAuthorization[]>(`/api/admin/order-authorizations?status=${status}`, { tokenKey: ADMIN_TOKEN_KEY }),
+    approveOrderAuthorization: (id: string, note?: string) =>
+      request<{ authorization: OrderAuthorization; order: Order }>(`/api/admin/order-authorizations/${id}/approve`, {
+        method: "POST",
+        body: JSON.stringify({ note }),
+        tokenKey: ADMIN_TOKEN_KEY,
+      }),
+    rejectOrderAuthorization: (id: string, note: string) =>
+      request<{ authorization: OrderAuthorization }>(`/api/admin/order-authorizations/${id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ note }),
+        tokenKey: ADMIN_TOKEN_KEY,
+      }),
+    getSalesAuthorizations: () => request<OrderAuthorization[]>("/api/admin/sales/authorizations", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomerOrders: (customerId: string) =>
       request<Order[]>(`/api/admin/sales/customers/${customerId}/orders`, { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesProducts: () => request<SalesProduct[]>("/api/admin/sales/products", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesPricing: () => request<SalesPricingSettings>("/api/admin/sales/pricing", { tokenKey: ADMIN_TOKEN_KEY }),
     updateSalesPricing: (patch: Partial<SalesPricingSettings>) =>
       request<SalesPricingSettings>("/api/admin/sales/pricing", { method: "PATCH", body: JSON.stringify(patch), tokenKey: ADMIN_TOKEN_KEY }),
-    createAdminOrder: (input: CreateAdminOrderInput) =>
-      request<Order>("/api/admin/orders", { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),
+    // 202 { authorization }: caiu no bloqueio comercial (preço) e aguarda o supervisor; senão, o pedido gravado.
+    createAdminOrder: async (input: CreateAdminOrderInput) => {
+      const body = await request<Order | { authorization: OrderAuthorization }>("/api/admin/orders", {
+        method: "POST",
+        body: JSON.stringify(input),
+        tokenKey: ADMIN_TOKEN_KEY,
+      });
+      return body && "authorization" in body ? body.authorization : (body as Order);
+    },
     getOrderDrafts: () => request<OrderDraft[]>("/api/admin/order-drafts", { tokenKey: ADMIN_TOKEN_KEY }),
     saveOrderDraft: (id: string, input: { customerId: string; data: OrderDraftData }) =>
       request<OrderDraft>(`/api/admin/order-drafts/${id}`, { method: "PUT", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),

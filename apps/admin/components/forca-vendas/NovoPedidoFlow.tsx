@@ -10,7 +10,7 @@ import type {
   SalesProduct,
   StoreSettings,
 } from "@ecommerce/types";
-import { userCan, type QueuedResult } from "@ecommerce/api-client";
+import { isOrderAuthorization, userCan, type QueuedResult } from "@ecommerce/api-client";
 import { useSalesApi } from "./sales-api-context";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { money } from "@/lib/whatsapp";
@@ -31,6 +31,7 @@ export function NovoPedidoFlow({
   orderHref,
   onStepChange,
   initialCustomerId,
+  initialDraftId,
 }: {
   /** Link do botão "Ver pedido" depois de enviar. */
   orderHref: (order: Order) => string;
@@ -38,6 +39,8 @@ export function NovoPedidoFlow({
   onStepChange?: (kind: "clientes" | "ficha" | "pedido" | "enviado") => void;
   /** Abre direto a ficha deste cliente (ex.: vindo da aba Pedidos do app). */
   initialCustomerId?: string;
+  /** Abre direto este rascunho no pedido (ex.: "Editar pedido" de um pedido que voltou no status de retorno). */
+  initialDraftId?: string;
 }) {
   const { user } = useAdminAuth();
   const api = useSalesApi();
@@ -103,6 +106,14 @@ export function NovoPedidoFlow({
   }, [step.kind, onStepChange]);
 
   useEffect(() => {
+    if (!initialDraftId || step.kind !== "clientes") return;
+    const draft = drafts.find((d) => d.id === initialDraftId);
+    const customer = draft && customers.find((c) => c.id === draft.customerId);
+    if (draft && customer) setStep({ kind: "pedido", customer, draft, financeBlocked: customer.financeBlocked });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao carregar a carteira e os rascunhos
+  }, [drafts, customers, initialDraftId]);
+
+  useEffect(() => {
     if (!initialCustomerId || step.kind !== "clientes") return;
     const customer = customers.find((c) => c.id === initialCustomerId);
     if (customer) setStep({ kind: "ficha", customer });
@@ -161,7 +172,33 @@ export function NovoPedidoFlow({
             setStep({ kind: "enviado", order, customer: step.customer });
           }}
         />
-      ) : step.kind === "enviado" ? (
+      ) : step.kind === "enviado" && isOrderAuthorization(step.order) ? (
+        <div className="bg-white border border-amber-300 rounded-lg p-6 text-center">
+          <p className="text-4xl mb-2" aria-hidden>
+            ⏳
+          </p>
+          <h2 className="text-lg font-semibold text-slate-900">Pedido aguardando autorização do comercial</h2>
+          <p className="text-sm text-slate-600 mt-1">
+            {step.customer.name} · {money(step.order.total)}. Tem preço fora da faixa ou diferente do preço da empresa: o supervisor ou o
+            gerente vai autorizar ou não. A resposta aparece na aba Pedidos.
+          </p>
+          <ul className="text-xs text-left text-amber-800 bg-amber-50 rounded-md p-3 mt-3 space-y-1">
+            {step.order.issues.map((i) => (
+              <li key={i.productId}>
+                ⚠ {i.sku ? `Cód. ${i.sku} · ` : ""}
+                {i.name}: {i.message}
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => setStep({ kind: "clientes" })}
+            className="mt-5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2.5 rounded-md"
+          >
+            Novo pedido
+          </button>
+        </div>
+      ) : step.kind === "enviado" && !isOrderAuthorization(step.order) ? (
         <div className="bg-white border border-slate-200 rounded-lg p-6 text-center">
           {step.order.financialHold && !holdSeen && (
             <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">

@@ -50,7 +50,7 @@ export {
   todayInSaoPaulo,
 } from "./receivables";
 export type { ReceivableSituation } from "./receivables";
-export { createOfflineSalesApi, isNetworkError, memoryStore } from "./offline-sales";
+export { createOfflineSalesApi, issuesFromError, isNetworkError, memoryStore } from "./offline-sales";
 export type { KeyValueStore, OfflineSales, OfflineState, QueuedOrder, QueuedResult, QueueMeta, SalesApi, SyncResult } from "./offline-sales";
 export {
   customersInPortfolio,
@@ -96,3 +96,9 @@ export function createApiClient(): ApiClient {
 }
 
 export const apiClient = createApiClient();
+
+import type { OrderAuthorization as _OrderAuthorization } from "@ecommerce/types";
+/** Resposta do envio do pedido que caiu no bloqueio comercial (preço): aguardando autorização, ainda não é pedido. */
+export function isOrderAuthorization(x: unknown): x is _OrderAuthorization {
+  return !!x && typeof x === "object" && (x as { kind?: string }).kind === "authorization";
+}
