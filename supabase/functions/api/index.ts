@@ -2107,10 +2107,9 @@ function inPortfolio(customer: Row, portfolio: string[] | null): boolean {
   return [customer.assigned_staff_id, customer.assigned_admin_id].some((id) => typeof id === "string" && portfolio.includes(id));
 }
 
-app.get("/admin/sales/customers", async (c) => {
-  const admin = await requirePerm(c, "pedidos.criar");
+async function salesCustomersData(admin: Row) {
   const portfolio = await salesPortfolio(admin);
-  if (portfolio !== null && portfolio.length === 0) return c.json([]);
+  if (portfolio !== null && portfolio.length === 0) return [];
   let query = eco().from("customers").select("*").eq("company_id", admin.company_id).order("name");
   if (portfolio !== null) {
     const list = portfolio.join(",");
@@ -2131,9 +2130,15 @@ app.get("/admin/sales/customers", async (c) => {
     ? await eco().from("receivables").select("customer_id").eq("company_id", admin.company_id).eq("paid", false).lt("due_date", todaySaoPaulo()).in("customer_id", ids)
     : { data: [] };
   const blocked = new Set((overdue ?? []).map((r) => r.customer_id as string));
-  return c.json(
-    (customers ?? []).map((cust) => ({ ...mapCustomer(cust, byCustomer.get(cust.id as string) ?? []), financeBlocked: blocked.has(cust.id as string) || undefined })),
-  );
+  return (customers ?? []).map((cust) => ({
+    ...mapCustomer(cust, byCustomer.get(cust.id as string) ?? []),
+    financeBlocked: blocked.has(cust.id as string) || undefined,
+  }));
+}
+
+app.get("/admin/sales/customers", async (c) => {
+  const admin = await requirePerm(c, "pedidos.criar");
+  return c.json(await salesCustomersData(admin));
 });
 
 // Histórico do cliente na ficha: últimos pedidos, só de cliente da carteira de quem pergunta.
@@ -2158,10 +2163,9 @@ app.get("/admin/sales/customers/:id/orders", async (c) => {
 
 // App do vendedor -> aba Pedidos: pedidos dos clientes da carteira (os digitados pelo vendedor e os que o cliente fez
 // na loja) mais os que ele mesmo digitou, dos últimos 90 dias. Administrador/gerente veem os da empresa toda.
-app.get("/admin/sales/orders", async (c) => {
-  const admin = await requirePerm(c, "pedidos.criar");
+async function salesOrdersData(admin: Row, opts: { days: number; limit: number } = { days: 90, limit: 150 }) {
   const portfolio = await salesPortfolio(admin);
-  const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const since = new Date(Date.now() - opts.days * 86_400_000).toISOString();
   let customerIds: string[] | null = null;
   if (portfolio !== null) {
     if (portfolio.length === 0) {
@@ -2182,7 +2186,7 @@ app.get("/admin/sales/orders", async (c) => {
     .eq("company_id", admin.company_id)
     .gte("created_at", since)
     .order("created_at", { ascending: false })
-    .limit(150);
+    .limit(opts.limit);
   if (customerIds !== null) {
     const parts = [`seller_admin_id.eq.${admin.id}`];
     if (customerIds.length) parts.push(`customer_id.in.(${customerIds.join(",")})`);
@@ -2198,33 +2202,38 @@ app.get("/admin/sales/orders", async (c) => {
     list.push(i);
     byOrder.set(i.order_id as string, list);
   }
-  return c.json(
-    (orders ?? []).map((o) => {
-      const cust = (o.customers ?? {}) as Row;
-      return {
-        ...mapOrder({ ...o, order_status_history: [] }, byOrder.get(o.id as string) ?? []),
-        customerName: (cust.business_name as string) || (cust.name as string) || undefined,
-      };
-    }),
-  );
+  return (orders ?? []).map((o) => {
+    const cust = (o.customers ?? {}) as Row;
+    return {
+      ...mapOrder({ ...o, order_status_history: [] }, byOrder.get(o.id as string) ?? []),
+      customerName: (cust.business_name as string) || (cust.name as string) || undefined,
+    };
+  });
+}
+
+app.get("/admin/sales/orders", async (c) => {
+  const admin = await requirePerm(c, "pedidos.criar");
+  return c.json(await salesOrdersData(admin));
 });
 
 // Tabela de produtos do vendedor: só ativos, já com o preço de promoção automática (o mesmo que o pedido vai cobrar) e o
 // preço de tabela separado, pra tela mostrar "de/por" e o estoque.
-app.get("/admin/sales/products", async (c) => {
-  const admin = await requirePerm(c, "pedidos.criar");
+async function salesProductsData(admin: Row) {
   const [{ data, error }, autoPromotions, { data: settings }] = await Promise.all([
     eco().from("products").select("*").eq("company_id", admin.company_id).eq("status", "active").order("name"),
     getActiveAutoPromotions(admin.company_id),
     eco().from("store_settings").select("sales_max_discount_percent, sales_max_surcharge_percent").eq("company_id", admin.company_id).single(),
   ]);
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
-  return c.json(
-    (data ?? []).map((p) => {
-      const promoPrice = bestPromoPrice(p, autoPromotions);
-      return { ...mapProduct(p), listPrice: unitPriceOf(p), promoPrice: promoPrice ?? undefined, priceLimits: productPriceLimits(p, settings ?? {}) };
-    }),
-  );
+  return (data ?? []).map((p) => {
+    const promoPrice = bestPromoPrice(p, autoPromotions);
+    return { ...mapProduct(p), listPrice: unitPriceOf(p), promoPrice: promoPrice ?? undefined, priceLimits: productPriceLimits(p, settings ?? {}) };
+  });
+}
+
+app.get("/admin/sales/products", async (c) => {
+  const admin = await requirePerm(c, "pedidos.criar");
+  return c.json(await salesProductsData(admin));
 });
 
 // Padrão da empresa para a faixa de preço do Novo pedido (Configurações -> Força de vendas). Só o administrador: é
@@ -2638,6 +2647,59 @@ app.post("/admin/orders/:id/release", async (c) => {
   const { data: items } = await eco().from("order_items").select("*").eq("order_id", order.id);
   const { data: history } = await eco().from("order_status_history").select("*").eq("order_id", order.id);
   return c.json(mapOrder({ ...order, order_status_history: history }, items ?? [], await fetchOrderAdjustments(order.id)));
+});
+
+// App do vendedor -> botão Sincronizar: tudo que o vendedor precisa pra trabalhar sem internet, numa chamada só —
+// carteira (com endereços e bloqueio), produtos (preço, promoção, faixa, embalagem, estoque), pedidos dos últimos 90
+// dias, histórico e financeiro (títulos + situação) de CADA cliente da carteira, e os rascunhos. O app guarda isso no
+// banco do aparelho (IndexedDB) e usa quando estiver sem sinal.
+app.get("/admin/sales/sync", async (c) => {
+  const admin = await requirePerm(c, "pedidos.criar");
+  const [customers, products, orders, { data: drafts }, { data: settingsRow }] = await Promise.all([
+    salesCustomersData(admin),
+    salesProductsData(admin),
+    salesOrdersData(admin, { days: 180, limit: 1000 }),
+    eco().from("order_drafts").select("*").eq("company_id", admin.company_id).eq("admin_id", admin.id).order("updated_at", { ascending: false }),
+    eco().from("store_settings").select("allow_blocked_customer_orders").eq("company_id", admin.company_id).single(),
+  ]);
+  const ids = customers.map((cust) => cust.id as string);
+
+  // Títulos: todos sem baixa + os pagos nos últimos 120 dias (o histórico de pagamento que a aba mostra).
+  const paidSince = new Date(Date.now() - 120 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const receivables: Row[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    const { data } = await eco()
+      .from("receivables")
+      .select("*")
+      .eq("company_id", admin.company_id)
+      .in("customer_id", chunk)
+      .or(`paid.eq.false,paid_at.gte.${paidSince}`)
+      .order("due_date", { ascending: false });
+    receivables.push(...(data ?? []));
+  }
+  const allow = !!settingsRow?.allow_blocked_customer_orders;
+  const finance: Record<string, unknown> = {};
+  const customerOrders: Record<string, unknown[]> = {};
+  for (const id of ids) {
+    const list = receivables.filter((r) => r.customer_id === id).map(mapReceivable);
+    finance[id] = { receivables: list.slice(0, 60), summary: summarizeReceivables(list), allowBlockedCustomerOrders: allow };
+    customerOrders[id] = [];
+  }
+  for (const o of orders) {
+    const list = customerOrders[o.customerId as string];
+    if (list && list.length < 10) list.push(o);
+  }
+  return c.json({
+    syncedAt: new Date().toISOString(),
+    customers,
+    // Leve pro celular: sem fotos embutidas (data:, centenas de KB cada) — fica só a 1ª foto se for um link.
+    products: products.map((p) => ({ ...p, photos: (p.photos as string[] | undefined)?.filter((u) => !u.startsWith("data:")).slice(0, 1) ?? [] })),
+    orders: orders.slice(0, 150),
+    drafts: (drafts ?? []).map(mapOrderDraft),
+    finance,
+    customerOrders,
+  });
 });
 
 // Rascunhos ("Salvar e continuar depois"): ficam no servidor, por vendedor, pra abrir de qualquer aparelho.

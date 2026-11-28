@@ -30,6 +30,7 @@ import type {
   CreateAdminOrderInput,
   Customer,
   CustomerFinance,
+  SalesSnapshot,
   Receivable,
   ReceivableInput,
   DeliveryRegion,
@@ -809,6 +810,22 @@ export const mockApiClient: ApiClient = {
       ...c,
       financeBlocked: blocked.has(c.id) || undefined,
     }));
+  },
+
+  async getSalesSync(): Promise<SalesSnapshot> {
+    const [customers, products, orders, drafts] = await Promise.all([
+      mockApiClient.getSalesCustomers(),
+      mockApiClient.getSalesProducts(),
+      mockApiClient.getSalesOrders(),
+      mockApiClient.getOrderDrafts(),
+    ]);
+    const finance: Record<string, CustomerFinance> = {};
+    const customerOrders: Record<string, Order[]> = {};
+    for (const c of customers) {
+      finance[c.id] = await mockApiClient.getSalesCustomerFinance(c.id);
+      customerOrders[c.id] = orders.filter((o) => o.customerId === c.id).slice(0, 10);
+    }
+    return { syncedAt: new Date().toISOString(), customers, products, orders, drafts, finance, customerOrders };
   },
 
   async getSalesCustomerFinance(customerId: string): Promise<CustomerFinance> {

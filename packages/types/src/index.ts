@@ -468,6 +468,19 @@ export interface ReceivablesSummary {
   blocked: boolean;
 }
 
+/** Botão Sincronizar do app do vendedor: tudo da carteira numa chamada, pra guardar no aparelho e trabalhar sem sinal. */
+export interface SalesSnapshot {
+  syncedAt: string;
+  customers: Customer[];
+  products: SalesProduct[];
+  orders: SalesOrder[];
+  drafts: OrderDraft[];
+  /** Por id do cliente. */
+  finance: Record<string, CustomerFinance>;
+  /** Últimos pedidos de cada cliente (aba Histórico da ficha), por id do cliente. */
+  customerOrders: Record<string, Order[]>;
+}
+
 /** Aba Financeiro da ficha do cliente (Novo pedido / app do vendedor). */
 export interface CustomerFinance {
   receivables: Receivable[];

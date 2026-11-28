@@ -16,6 +16,7 @@ function fakeApi() {
     serverDrafts,
     getSalesCustomers: vi.fn(() => call(() => [{ id: "c1", name: "Cliente 1" }])),
     getSalesCustomerOrders: vi.fn(() => call(() => [])),
+    getSalesCustomerFinance: vi.fn(() => call(() => ({ receivables: [], summary: { blocked: false }, allowBlockedCustomerOrders: false }))),
     getSalesProducts: vi.fn(() => call(() => [{ id: "p1", name: "Arroz" }])),
     getSalesOrders: vi.fn(() => call(() => [])),
     getStoreSettings: vi.fn(() => call(() => ({ brandColor: "#000" }))),
@@ -29,6 +30,17 @@ function fakeApi() {
       }),
     ),
     deleteOrderDraft: vi.fn((id: string) => call(() => void serverDrafts.delete(id))),
+    getSalesSync: vi.fn(() =>
+      call(() => ({
+        syncedAt: "2026-11-28T15:00:00.000Z",
+        customers: [{ id: "c1", name: "Cliente 1" }, { id: "c2", name: "Cliente 2" }],
+        products: [{ id: "p1", name: "Arroz" }, { id: "p2", name: "Feijão" }],
+        orders: [{ id: "o9" }],
+        drafts: [],
+        finance: { c1: { receivables: [], summary: { blocked: true }, allowBlockedCustomerOrders: false }, c2: { receivables: [], summary: { blocked: false }, allowBlockedCustomerOrders: false } },
+        customerOrders: { c1: [{ id: "o9" }], c2: [] },
+      })),
+    ),
     createAdminOrder: vi.fn((input: CreateAdminOrderInput) =>
       call(() => {
         // Servidor idempotente: mesmo clientRequestId devolve o mesmo pedido.
@@ -161,5 +173,28 @@ describe("app do vendedor sem internet", () => {
     await b.ready;
     expect(a.getState().queue).toHaveLength(1);
     expect(b.getState().queue).toHaveLength(0);
+  });
+});
+
+describe("botão Sincronizar", () => {
+  it("baixa tudo da carteira: sem sinal, até o financeiro de cliente nunca aberto está no aparelho", async () => {
+    const { api, offlineApi } = setup();
+    const result = await offlineApi.syncAll();
+    expect(result).toMatchObject({ sent: 0, failed: 0, downloaded: true });
+    expect(offlineApi.getState().lastFullSyncAt).toBe("2026-11-28T15:00:00.000Z");
+    api.setOnline(false);
+    expect((await offlineApi.api.getSalesProducts()).map((p) => p.id)).toEqual(["p1", "p2"]);
+    expect((await offlineApi.api.getSalesCustomerFinance("c1")).summary.blocked).toBe(true);
+    expect(await offlineApi.api.getSalesCustomerOrders("c1")).toEqual([{ id: "o9" }]);
+  });
+
+  it("envia a fila antes de baixar; sem sinal não baixa nada", async () => {
+    const { api, offlineApi } = setup();
+    api.setOnline(false);
+    await offlineApi.api.createAdminOrder(input());
+    expect(await offlineApi.syncAll()).toMatchObject({ downloaded: false, stoppedBy: "offline" });
+    api.setOnline(true);
+    expect(await offlineApi.syncAll()).toMatchObject({ sent: 1, downloaded: true });
+    expect(api.createAdminOrder.mock.invocationCallOrder[0]).toBeLessThan(api.getSalesSync.mock.invocationCallOrder[0]);
   });
 });

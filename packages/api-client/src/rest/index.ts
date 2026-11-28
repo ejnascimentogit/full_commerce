@@ -3,6 +3,7 @@ import type {
   AccessProfile,
   CreateAdminOrderInput,
   CustomerFinance,
+  SalesSnapshot,
   Receivable,
   ReceivableInput,
   OrderDraft,
@@ -284,6 +285,7 @@ function createRestApiClient(baseUrl: string): ApiClient {
       request<Order>(`/api/admin/quotes/${id}/convert`, { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomers: () => request<Customer[]>("/api/admin/sales/customers", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesOrders: () => request<SalesOrder[]>("/api/admin/sales/orders", { tokenKey: ADMIN_TOKEN_KEY }),
+    getSalesSync: () => request<SalesSnapshot>("/api/admin/sales/sync", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomerFinance: (customerId: string) =>
       request<CustomerFinance>(`/api/admin/sales/customers/${customerId}/finance`, { tokenKey: ADMIN_TOKEN_KEY }),
     getReceivables: (query?: { customerId?: string; status?: string }) => {
