@@ -20,7 +20,7 @@ create index if not exists sales_people_parent_idx on ecommerce.sales_people (pa
 
 -- Código sequencial por empresa e cargo (trava por empresa+cargo pra dois cadastros ao mesmo tempo não repetirem).
 create or replace function ecommerce.sales_people_set_code() returns trigger
-language plpgsql as $$
+language plpgsql set search_path to 'ecommerce', 'public' as $$
 begin
   perform pg_advisory_xact_lock(hashtext(new.company_id::text || ':' || new.role));
   select coalesce(max(code), 0) + 1 into new.code from ecommerce.sales_people where company_id = new.company_id and role = new.role;
