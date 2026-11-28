@@ -99,6 +99,12 @@ export function saveOrder(order: Order): Order {
   return order;
 }
 
+// Grava por cima de um pedido existente (ex.: liberar o pedido retido pelo financeiro).
+export function replaceOrder(order: Order): Order {
+  writeOrders(readOrders().map((o) => (o.id === order.id ? order : o)));
+  return order;
+}
+
 export function findOrderById(id: string): Order | undefined {
   return readOrders().find((o) => o.id === id);
 }

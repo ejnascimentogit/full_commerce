@@ -71,7 +71,19 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     id: "financeiro",
     label: "Financeiro",
     icon: "💰",
-    items: [{ key: "financeiro.ver", label: "Ver o financeiro", description: "Acompanha faturamento e recebimentos da empresa." }],
+    items: [
+      { key: "financeiro.ver", label: "Ver o financeiro", description: "Acompanha faturamento e recebimentos da empresa." },
+      {
+        key: "financeiro.titulos",
+        label: "Lançar e dar baixa em títulos",
+        description: "Contas a receber: lança títulos do cliente, dá baixa (valor e data do pagamento) e estorna.",
+      },
+      {
+        key: "financeiro.liberar",
+        label: "Liberar pedido de cliente bloqueado",
+        description: "Libera o pedido que ficou aguardando o financeiro por causa de título vencido.",
+      },
+    ],
   },
 ];
 
@@ -83,6 +95,8 @@ export const PERMISSION_REQUIRES: Partial<Record<PermissionKey, PermissionKey>> 
   "pedidos.ajustar": "pedidos.ver",
   "pedidos.criar": "pedidos.ver",
   "pedidos.alterar_plano": "pedidos.ver",
+  "financeiro.titulos": "financeiro.ver",
+  "financeiro.liberar": "financeiro.ver",
   "orcamentos.responder": "orcamentos.ver",
   "orcamentos.converter": "orcamentos.ver",
   "promocoes.editar": "promocoes.ver",

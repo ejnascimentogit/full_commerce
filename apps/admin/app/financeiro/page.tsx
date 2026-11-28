@@ -149,7 +149,12 @@ export default function FinanceiroPage() {
   return (
     <AdminShell>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Financeiro</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-slate-900">Financeiro</h1>
+          <Link href="/financeiro/titulos" className="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-md">
+            Contas a receber (títulos)
+          </Link>
+        </div>
         <p className="text-sm text-slate-500 mt-1">
           Extrato de compras por cliente — só pedidos pagos contam (cancelados e reembolsados ficam de fora).
         </p>

@@ -20,6 +20,7 @@ export type SalesApi = Pick<
   ApiClient,
   | "getSalesCustomers"
   | "getSalesCustomerOrders"
+  | "getSalesCustomerFinance"
   | "getSalesProducts"
   | "getSalesOrders"
   | "getOrderDrafts"
@@ -161,6 +162,7 @@ export function createOfflineSalesApi(options: {
   const salesApi: SalesApi = {
     getSalesCustomers: () => cached("customers", () => api.getSalesCustomers()),
     getSalesCustomerOrders: (customerId) => cached(`customerOrders:${customerId}`, () => api.getSalesCustomerOrders(customerId)),
+    getSalesCustomerFinance: (customerId) => cached(`customerFinance:${customerId}`, () => api.getSalesCustomerFinance(customerId)),
     getSalesProducts: () => cached("products", () => api.getSalesProducts()),
     getSalesOrders: () => cached("orders", () => api.getSalesOrders()),
     getStoreSettings: () => cached("settings", () => api.getStoreSettings()),

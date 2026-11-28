@@ -20,6 +20,7 @@ const REFUSAL: Record<string, string> = {
   PLAN_CHANGE_FORBIDDEN: "plano de pagamento não permitido",
   PAYMENT_METHOD_DISABLED: "forma de pagamento desligada",
   ADDRESS_NOT_FOUND: "endereço de entrega inválido",
+  CUSTOMER_BLOCKED: "cliente bloqueado por título vencido — contate o financeiro",
 };
 
 // App do vendedor -> Pedidos: resumo do dia e os pedidos dos clientes da carteira (90 dias), com filtro por situação e
@@ -208,8 +209,12 @@ function PedidosInner() {
                 </span>
                 <span className="text-right shrink-0">
                   <span className="block text-sm font-semibold text-slate-900">{money(o.total)}</span>
-                  <span className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${STATUS_TONE[o.status] ?? "bg-brand-50 text-brand-700"}`}>
-                    {ORDER_STATUS_LABEL[o.status]}
+                  <span
+                    className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${
+                      o.financialHold ? "bg-amber-100 text-amber-800" : STATUS_TONE[o.status] ?? "bg-brand-50 text-brand-700"
+                    }`}
+                  >
+                    {o.financialHold ? "Aguardando financeiro" : ORDER_STATUS_LABEL[o.status]}
                   </span>
                 </span>
               </button>

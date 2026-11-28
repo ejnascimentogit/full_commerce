@@ -29,6 +29,9 @@ import type {
   CompanyAdminLogin,
   CreateAdminOrderInput,
   Customer,
+  CustomerFinance,
+  Receivable,
+  ReceivableInput,
   DeliveryRegion,
   Order,
   OrderDraft,
@@ -93,6 +96,7 @@ import {
   findOrdersByCustomer,
   nextOrderNumber,
   saveOrder,
+  replaceOrder,
   updateOrderItems as updateOrderItemsStore,
 } from "./orders-store";
 import {
@@ -135,6 +139,13 @@ import {
   verifyPassword,
 } from "./customers-store";
 import { clearSession, getSessionCustomerId, setSessionCustomerId } from "./session";
+import {
+  createReceivable as createReceivableStore,
+  deleteReceivable as deleteReceivableStore,
+  listReceivables as listReceivablesStore,
+  updateReceivable as updateReceivableStore,
+} from "./receivables-store";
+import { receivablesSummary, todayInSaoPaulo } from "../receivables";
 import { deleteDraft as deleteDraftStore, listDrafts, saveDraft as saveDraftStore } from "./order-drafts-store";
 import { customersInPortfolio, lineDiscountPercent, lineNetPrice, salesPriceRange } from "../sales";
 import {
@@ -225,11 +236,12 @@ function mockCurrentAdmin(): AdminUser {
 // Padrão da empresa para a faixa de preço do Novo pedido (mock, em localStorage). No real: store_settings.
 const SALES_PRICING_KEY = "ecommerce.mock.salesPricing";
 function readSalesPricing(): SalesPricingSettings {
-  if (typeof window === "undefined") return { maxDiscountPercent: 0, maxSurchargePercent: 0 };
+  const defaults: SalesPricingSettings = { maxDiscountPercent: 0, maxSurchargePercent: 0, allowBlockedCustomerOrders: false };
+  if (typeof window === "undefined") return defaults;
   try {
-    return { maxDiscountPercent: 0, maxSurchargePercent: 0, ...JSON.parse(localStorage.getItem(SALES_PRICING_KEY) ?? "{}") };
+    return { ...defaults, ...JSON.parse(localStorage.getItem(SALES_PRICING_KEY) ?? "{}") };
   } catch {
-    return { maxDiscountPercent: 0, maxSurchargePercent: 0 };
+    return defaults;
   }
 }
 
@@ -438,6 +450,7 @@ export const mockApiClient: ApiClient = {
 
   async advanceOrderStatus(id: string, status: OrderStatus): Promise<Order> {
     await delay(300);
+    if (findOrderById(id)?.financialHold && ["PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"].includes(status)) throw new Error("FINANCIAL_HOLD");
     const order = advanceOrderStatusStore(id, status);
     if (!order) throw new Error(`Order not found: ${id}`);
     return order;
@@ -790,7 +803,81 @@ export const mockApiClient: ApiClient = {
   async getSalesCustomers(): Promise<Customer[]> {
     await delay();
     const admin = mockCurrentAdmin();
-    return customersInPortfolio(listCustomers(), admin.role === "platformAdmin" || admin.isManager ? null : [admin.id]);
+    const today = todayInSaoPaulo();
+    const blocked = new Set(listReceivablesStore().filter((r) => !r.paid && r.dueDate < today).map((r) => r.customerId));
+    return customersInPortfolio(listCustomers(), admin.role === "platformAdmin" || admin.isManager ? null : [admin.id]).map((c) => ({
+      ...c,
+      financeBlocked: blocked.has(c.id) || undefined,
+    }));
+  },
+
+  async getSalesCustomerFinance(customerId: string): Promise<CustomerFinance> {
+    await delay();
+    const list = listReceivablesStore()
+      .filter((r) => r.customerId === customerId)
+      .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+    return { receivables: list, summary: receivablesSummary(list, todayInSaoPaulo()), allowBlockedCustomerOrders: readSalesPricing().allowBlockedCustomerOrders };
+  },
+
+  async getReceivables(query?: { customerId?: string; status?: "open" | "overdue" | "paid" | "all" }): Promise<Receivable[]> {
+    await delay();
+    const today = todayInSaoPaulo();
+    const status = query?.status ?? "open";
+    const customers = new Map(listCustomers().map((c) => [c.id, c]));
+    return listReceivablesStore()
+      .filter((r) => !query?.customerId || r.customerId === query.customerId)
+      .filter((r) => status === "all" || (status === "paid" ? r.paid : status === "overdue" ? !r.paid && r.dueDate < today : !r.paid))
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .map((r) => ({ ...r, customerName: customers.get(r.customerId)?.businessName || customers.get(r.customerId)?.name }));
+  },
+
+  async createReceivable(input: ReceivableInput): Promise<Receivable> {
+    await delay();
+    if (!findCustomerById(input.customerId)) throw new Error("CUSTOMER_NOT_FOUND");
+    if (!input.documentNumber.trim()) throw new Error("DOCUMENT_REQUIRED");
+    if (!(input.amount > 0)) throw new Error("INVALID_AMOUNT");
+    return createReceivableStore(input, mockCurrentAdmin().name);
+  },
+
+  async updateReceivable(id: string, patch: Partial<Omit<ReceivableInput, "customerId">>): Promise<Receivable> {
+    await delay();
+    const current = listReceivablesStore().find((r) => r.id === id);
+    if (!current) throw new Error("NOT_FOUND");
+    if (current.paid) throw new Error("ALREADY_PAID");
+    return updateReceivableStore(id, patch);
+  },
+
+  async payReceivable(id: string, input: { paidAmount: number; paidAt: string; paymentMethod?: string }): Promise<Receivable> {
+    await delay();
+    const current = listReceivablesStore().find((r) => r.id === id);
+    if (!current) throw new Error("NOT_FOUND");
+    if (current.paid) throw new Error("ALREADY_PAID");
+    return updateReceivableStore(id, {
+      paid: true,
+      paidAmount: Math.round(input.paidAmount * 100) / 100,
+      paidAt: input.paidAt,
+      paymentMethod: input.paymentMethod,
+      paidByName: mockCurrentAdmin().name,
+    });
+  },
+
+  async unpayReceivable(id: string): Promise<Receivable> {
+    await delay();
+    return updateReceivableStore(id, { paid: false, paidAmount: undefined, paidAt: undefined, paymentMethod: undefined, paidByName: undefined });
+  },
+
+  async deleteReceivable(id: string): Promise<void> {
+    await delay();
+    const current = listReceivablesStore().find((r) => r.id === id);
+    if (current?.paid) throw new Error("ALREADY_PAID");
+    deleteReceivableStore(id);
+  },
+
+  async releaseOrder(id: string): Promise<Order> {
+    await delay();
+    const order = findOrderById(id);
+    if (!order?.financialHold) throw new Error("NOT_FOUND");
+    return replaceOrder({ ...order, financialHold: undefined, financialReleasedAt: new Date().toISOString(), financialReleasedBy: mockCurrentAdmin().name });
   },
 
   async getSalesOrders(): Promise<SalesOrder[]> {
@@ -829,9 +916,10 @@ export const mockApiClient: ApiClient = {
     await delay(200);
     const clamp = (n: number) => Math.max(0, Math.min(100, Number(n) || 0));
     const current = readSalesPricing();
-    const next = {
+    const next: SalesPricingSettings = {
       maxDiscountPercent: patch.maxDiscountPercent != null ? clamp(patch.maxDiscountPercent) : current.maxDiscountPercent,
       maxSurchargePercent: patch.maxSurchargePercent != null ? clamp(patch.maxSurchargePercent) : current.maxSurchargePercent,
+      allowBlockedCustomerOrders: patch.allowBlockedCustomerOrders ?? current.allowBlockedCustomerOrders,
     };
     if (typeof window !== "undefined") localStorage.setItem(SALES_PRICING_KEY, JSON.stringify(next));
     return next;
@@ -845,6 +933,11 @@ export const mockApiClient: ApiClient = {
     const address = customer.addresses.find((a) => a.id === input.addressId);
     if (!address) throw new Error("ADDRESS_NOT_FOUND");
     if (!input.items.length) throw new Error("EMPTY_ORDER");
+    const finance = receivablesSummary(
+      listReceivablesStore().filter((r) => r.customerId === customer.id),
+      todayInSaoPaulo(),
+    );
+    if (finance.blocked && !readSalesPricing().allowBlockedCustomerOrders) throw new Error("CUSTOMER_BLOCKED");
     const items: OrderItem[] = input.items.map((line) => {
       const product = findProductById(line.productId);
       if (!product) throw new Error("PRODUCT_NOT_FOUND");
@@ -888,6 +981,7 @@ export const mockApiClient: ApiClient = {
       origin: "painel",
       sellerName: admin.name,
       note: input.note,
+      financialHold: finance.blocked || undefined,
     });
     if (input.draftId) deleteDraftStore(admin.id, input.draftId);
     return order;

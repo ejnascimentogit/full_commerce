@@ -2,6 +2,9 @@ import type {
   AccessAuditEntry,
   AccessProfile,
   CreateAdminOrderInput,
+  CustomerFinance,
+  Receivable,
+  ReceivableInput,
   OrderDraft,
   OrderDraftData,
   SalesOrder,
@@ -281,6 +284,26 @@ function createRestApiClient(baseUrl: string): ApiClient {
       request<Order>(`/api/admin/quotes/${id}/convert`, { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomers: () => request<Customer[]>("/api/admin/sales/customers", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesOrders: () => request<SalesOrder[]>("/api/admin/sales/orders", { tokenKey: ADMIN_TOKEN_KEY }),
+    getSalesCustomerFinance: (customerId: string) =>
+      request<CustomerFinance>(`/api/admin/sales/customers/${customerId}/finance`, { tokenKey: ADMIN_TOKEN_KEY }),
+    getReceivables: (query?: { customerId?: string; status?: string }) => {
+      const params = new URLSearchParams();
+      if (query?.customerId) params.set("customerId", query.customerId);
+      params.set("status", query?.status ?? "open");
+      return request<Receivable[]>(`/api/admin/receivables?${params}`, { tokenKey: ADMIN_TOKEN_KEY });
+    },
+    createReceivable: (input: ReceivableInput) =>
+      request<Receivable>("/api/admin/receivables", { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),
+    updateReceivable: (id: string, patch: Partial<Omit<ReceivableInput, "customerId">>) =>
+      request<Receivable>(`/api/admin/receivables/${id}`, { method: "PATCH", body: JSON.stringify(patch), tokenKey: ADMIN_TOKEN_KEY }),
+    payReceivable: (id: string, input: { paidAmount: number; paidAt: string; paymentMethod?: string }) =>
+      request<Receivable>(`/api/admin/receivables/${id}/pay`, { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),
+    unpayReceivable: (id: string) =>
+      request<Receivable>(`/api/admin/receivables/${id}/unpay`, { method: "POST", tokenKey: ADMIN_TOKEN_KEY }),
+    deleteReceivable: async (id: string) => {
+      await request<{ ok: boolean }>(`/api/admin/receivables/${id}`, { method: "DELETE", tokenKey: ADMIN_TOKEN_KEY });
+    },
+    releaseOrder: (id: string) => request<Order>(`/api/admin/orders/${id}/release`, { method: "POST", tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomerOrders: (customerId: string) =>
       request<Order[]>(`/api/admin/sales/customers/${customerId}/orders`, { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesProducts: () => request<SalesProduct[]>("/api/admin/sales/products", { tokenKey: ADMIN_TOKEN_KEY }),

@@ -566,6 +566,9 @@ function mapOrder(o: Record<string, unknown>, items: Record<string, unknown>[], 
     origin: o.origin ?? "loja",
     sellerName: o.seller_name ?? undefined,
     note: o.note ?? undefined,
+    financialHold: o.financial_hold ? true : undefined,
+    financialReleasedAt: o.financial_released_at ?? undefined,
+    financialReleasedBy: o.financial_released_by ?? undefined,
     itemAdjustments: adjustments.map((a) => ({
       productId: a.product_id,
       productName: a.product_name,
@@ -2033,6 +2036,11 @@ app.patch("/admin/orders/:id/items", async (c) => {
 app.patch("/orders/:id/status", async (c) => {
   const admin = await requirePerm(c, "pedidos.status");
   const { status } = await c.req.json();
+  // Pedido de cliente bloqueado aguardando o financeiro não vai pra separação/entrega até ser liberado (cancelar pode).
+  const { data: current } = await eco().from("orders").select("financial_hold").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (current?.financial_hold && ["PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"].includes(status)) {
+    throw new ApiError(422, "FINANCIAL_HOLD", "Pedido aguardando liberação do financeiro.");
+  }
   const { data: order, error } = await eco()
     .from("orders")
     .update({ status })
@@ -2118,7 +2126,14 @@ app.get("/admin/sales/customers", async (c) => {
     list.push(a);
     byCustomer.set(a.customer_id as string, list);
   }
-  return c.json((customers ?? []).map((cust) => mapCustomer(cust, byCustomer.get(cust.id as string) ?? [])));
+  // Marca quem está bloqueado (título vencido sem baixa) pra carteira mostrar antes de abrir a ficha.
+  const { data: overdue } = ids.length
+    ? await eco().from("receivables").select("customer_id").eq("company_id", admin.company_id).eq("paid", false).lt("due_date", todaySaoPaulo()).in("customer_id", ids)
+    : { data: [] };
+  const blocked = new Set((overdue ?? []).map((r) => r.customer_id as string));
+  return c.json(
+    (customers ?? []).map((cust) => ({ ...mapCustomer(cust, byCustomer.get(cust.id as string) ?? []), financeBlocked: blocked.has(cust.id as string) || undefined })),
+  );
 });
 
 // Histórico do cliente na ficha: últimos pedidos, só de cliente da carteira de quem pergunta.
@@ -2218,12 +2233,13 @@ app.get("/admin/sales/pricing", async (c) => {
   const admin = await requirePlatformAdmin(c);
   const { data } = await eco()
     .from("store_settings")
-    .select("sales_max_discount_percent, sales_max_surcharge_percent")
+    .select("sales_max_discount_percent, sales_max_surcharge_percent, allow_blocked_customer_orders")
     .eq("company_id", admin.company_id)
     .single();
   return c.json({
     maxDiscountPercent: Number(data?.sales_max_discount_percent ?? 0),
     maxSurchargePercent: Number(data?.sales_max_surcharge_percent ?? 0),
+    allowBlockedCustomerOrders: !!data?.allow_blocked_customer_orders,
   });
 });
 
@@ -2233,16 +2249,18 @@ app.patch("/admin/sales/pricing", async (c) => {
   const row: Row = { updated_at: new Date().toISOString() };
   if ("maxDiscountPercent" in patch) row.sales_max_discount_percent = clampPercent(patch.maxDiscountPercent);
   if ("maxSurchargePercent" in patch) row.sales_max_surcharge_percent = clampPercent(patch.maxSurchargePercent);
+  if ("allowBlockedCustomerOrders" in patch) row.allow_blocked_customer_orders = !!patch.allowBlockedCustomerOrders;
   const { data, error } = await eco()
     .from("store_settings")
     .update(row)
     .eq("company_id", admin.company_id)
-    .select("sales_max_discount_percent, sales_max_surcharge_percent")
+    .select("sales_max_discount_percent, sales_max_surcharge_percent, allow_blocked_customer_orders")
     .single();
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   return c.json({
     maxDiscountPercent: Number(data.sales_max_discount_percent ?? 0),
     maxSurchargePercent: Number(data.sales_max_surcharge_percent ?? 0),
+    allowBlockedCustomerOrders: !!data.allow_blocked_customer_orders,
   });
 });
 
@@ -2269,6 +2287,13 @@ app.post("/admin/orders", async (c) => {
   const { data: customer } = await eco().from("customers").select("*").eq("id", input.customerId).eq("company_id", companyId).maybeSingle();
   if (!customer || !inPortfolio(customer, await salesPortfolio(admin))) throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Cliente fora da sua carteira.");
   if (customer.status !== "active") throw new ApiError(422, "CUSTOMER_INACTIVE", "Cliente inativo.");
+
+  // Cliente bloqueado (título vencido sem baixa): conforme Configurações -> Força de vendas, recusa o pedido ou aceita
+  // e deixa retido aguardando liberação do financeiro.
+  const finance = await customerFinanceSummary(companyId, customer.id as string);
+  if (finance.blocked && !finance.allowBlockedCustomerOrders) {
+    throw new ApiError(422, "CUSTOMER_BLOCKED", "Cliente bloqueado por título vencido. Contate o financeiro.");
+  }
 
   const { data: address } = await eco().from("addresses").select("*").eq("id", input.addressId).eq("customer_id", customer.id).maybeSingle();
   if (!address) throw new ApiError(422, "ADDRESS_NOT_FOUND", "Escolha um endereço de entrega do cliente.");
@@ -2358,6 +2383,7 @@ app.post("/admin/orders", async (c) => {
       origin: "painel",
       seller_admin_id: admin.id,
       seller_name: admin.name,
+      financial_hold: finance.blocked,
       note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 500) : null,
       ...(typeof input.clientRequestId === "string" && /^[0-9a-f-]{36}$/i.test(input.clientRequestId)
         ? { client_request_id: input.clientRequestId }
@@ -2379,6 +2405,239 @@ app.post("/admin/orders", async (c) => {
   const { data: fullItems } = await eco().from("order_items").select("*").eq("order_id", order.id);
   const { data: history } = await eco().from("order_status_history").select("*").eq("order_id", order.id);
   return c.json(mapOrder({ ...order, order_status_history: history }, fullItems ?? [], []));
+});
+
+// ---------- Contas a receber (títulos do cliente) ----------
+// Títulos lançados no Full Commerce pelo financeiro (nº, emissão, vencimento, valor) com baixa (pago, valor pago, data).
+// Cliente BLOQUEADO = título sem baixa vencido antes de hoje (fuso de São Paulo). Mesma regra em
+// packages/api-client/src/receivables.ts.
+
+function todaySaoPaulo(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+function mapReceivable(r: Row) {
+  const cust = (r.customers ?? null) as Row | null;
+  return {
+    id: r.id,
+    customerId: r.customer_id,
+    customerName: cust ? ((cust.business_name as string) || (cust.name as string)) : undefined,
+    orderId: r.order_id ?? undefined,
+    documentNumber: r.document_number,
+    issueDate: r.issue_date,
+    dueDate: r.due_date,
+    amount: Number(r.amount),
+    paid: !!r.paid,
+    paidAmount: r.paid_amount != null ? Number(r.paid_amount) : undefined,
+    paidAt: r.paid_at ?? undefined,
+    paymentMethod: r.payment_method ?? undefined,
+    note: r.note ?? undefined,
+    createdByName: r.created_by_name ?? undefined,
+    paidByName: r.paid_by_name ?? undefined,
+    createdAt: r.created_at,
+  };
+}
+
+function summarizeReceivables(list: { paid: boolean; dueDate: string; amount: number }[]) {
+  const today = todaySaoPaulo();
+  let openTotal = 0, openCount = 0, overdueTotal = 0, overdueCount = 0, maxDaysOverdue = 0;
+  for (const r of list) {
+    if (r.paid) continue;
+    openTotal += r.amount;
+    openCount++;
+    if (r.dueDate < today) {
+      overdueTotal += r.amount;
+      overdueCount++;
+      const days = Math.round((Date.parse(today) - Date.parse(r.dueDate)) / 86_400_000);
+      maxDaysOverdue = Math.max(maxDaysOverdue, days);
+    }
+  }
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return { openTotal: r2(openTotal), openCount, overdueTotal: r2(overdueTotal), overdueCount, maxDaysOverdue, blocked: overdueCount > 0 };
+}
+
+async function customerFinanceSummary(companyId: string, customerId: string) {
+  const [{ data: rows }, { data: settings }] = await Promise.all([
+    eco().from("receivables").select("paid, due_date, amount").eq("company_id", companyId).eq("customer_id", customerId).eq("paid", false),
+    eco().from("store_settings").select("allow_blocked_customer_orders").eq("company_id", companyId).single(),
+  ]);
+  const summary = summarizeReceivables((rows ?? []).map((r) => ({ paid: false, dueDate: r.due_date as string, amount: Number(r.amount) })));
+  return { ...summary, allowBlockedCustomerOrders: !!settings?.allow_blocked_customer_orders };
+}
+
+function validDate(v: unknown): string | null {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null;
+}
+
+app.get("/admin/receivables", async (c) => {
+  const admin = await requirePerm(c, "financeiro.ver");
+  const customerId = c.req.query("customerId");
+  const status = c.req.query("status") ?? "open";
+  let query = eco()
+    .from("receivables")
+    .select("*, customers(name, business_name)")
+    .eq("company_id", admin.company_id)
+    .order("due_date", { ascending: true })
+    .limit(1000);
+  if (customerId) query = query.eq("customer_id", customerId);
+  if (status === "open") query = query.eq("paid", false);
+  if (status === "overdue") query = query.eq("paid", false).lt("due_date", todaySaoPaulo());
+  if (status === "paid") query = query.eq("paid", true);
+  const { data, error } = await query;
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json((data ?? []).map(mapReceivable));
+});
+
+app.post("/admin/receivables", async (c) => {
+  const admin = await requirePerm(c, "financeiro.titulos");
+  const input = await c.req.json();
+  const { data: customer } = await eco().from("customers").select("id").eq("id", input.customerId).eq("company_id", admin.company_id).maybeSingle();
+  if (!customer) throw new ApiError(422, "CUSTOMER_NOT_FOUND", "Cliente não encontrado.");
+  const dueDate = validDate(input.dueDate);
+  const amount = Math.round(Number(input.amount) * 100) / 100;
+  const documentNumber = typeof input.documentNumber === "string" ? input.documentNumber.trim().slice(0, 40) : "";
+  if (!documentNumber) throw new ApiError(422, "DOCUMENT_REQUIRED", "Informe o nº do título.");
+  if (!dueDate) throw new ApiError(422, "INVALID_DUE_DATE", "Vencimento inválido.");
+  if (!(amount > 0)) throw new ApiError(422, "INVALID_AMOUNT", "Valor inválido.");
+  const { data, error } = await eco()
+    .from("receivables")
+    .insert({
+      company_id: admin.company_id,
+      customer_id: customer.id,
+      order_id: typeof input.orderId === "string" && input.orderId ? input.orderId : null,
+      document_number: documentNumber,
+      issue_date: validDate(input.issueDate) ?? todaySaoPaulo(),
+      due_date: dueDate,
+      amount,
+      note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 300) : null,
+      created_by_name: admin.name,
+    })
+    .select("*, customers(name, business_name)")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json(mapReceivable(data));
+});
+
+async function receivableOf(admin: Row, id: string) {
+  const { data } = await eco().from("receivables").select("*").eq("id", id).eq("company_id", admin.company_id).maybeSingle();
+  if (!data) throw new ApiError(404, "NOT_FOUND");
+  return data;
+}
+
+app.patch("/admin/receivables/:id", async (c) => {
+  const admin = await requirePerm(c, "financeiro.titulos");
+  const current = await receivableOf(admin, c.req.param("id"));
+  if (current.paid) throw new ApiError(422, "ALREADY_PAID", "Título já tem baixa. Estorne antes de editar.");
+  const patch = await c.req.json();
+  const row: Row = { updated_at: new Date().toISOString() };
+  if ("documentNumber" in patch) {
+    const doc = String(patch.documentNumber ?? "").trim().slice(0, 40);
+    if (!doc) throw new ApiError(422, "DOCUMENT_REQUIRED", "Informe o nº do título.");
+    row.document_number = doc;
+  }
+  if ("dueDate" in patch) {
+    const d = validDate(patch.dueDate);
+    if (!d) throw new ApiError(422, "INVALID_DUE_DATE", "Vencimento inválido.");
+    row.due_date = d;
+  }
+  if ("issueDate" in patch) row.issue_date = validDate(patch.issueDate) ?? current.issue_date;
+  if ("amount" in patch) {
+    const amount = Math.round(Number(patch.amount) * 100) / 100;
+    if (!(amount > 0)) throw new ApiError(422, "INVALID_AMOUNT", "Valor inválido.");
+    row.amount = amount;
+  }
+  if ("note" in patch) row.note = typeof patch.note === "string" && patch.note.trim() ? patch.note.trim().slice(0, 300) : null;
+  const { data, error } = await eco().from("receivables").update(row).eq("id", current.id).select("*, customers(name, business_name)").single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json(mapReceivable(data));
+});
+
+// Baixa: pago, valor pago e data do pagamento.
+app.post("/admin/receivables/:id/pay", async (c) => {
+  const admin = await requirePerm(c, "financeiro.titulos");
+  const current = await receivableOf(admin, c.req.param("id"));
+  if (current.paid) throw new ApiError(422, "ALREADY_PAID", "Título já tem baixa.");
+  const input = await c.req.json();
+  const paidAmount = Math.round(Number(input.paidAmount ?? current.amount) * 100) / 100;
+  const paidAt = validDate(input.paidAt) ?? todaySaoPaulo();
+  if (!(paidAmount > 0)) throw new ApiError(422, "INVALID_AMOUNT", "Valor pago inválido.");
+  const { data, error } = await eco()
+    .from("receivables")
+    .update({
+      paid: true,
+      paid_amount: paidAmount,
+      paid_at: paidAt,
+      payment_method: typeof input.paymentMethod === "string" && input.paymentMethod.trim() ? input.paymentMethod.trim().slice(0, 30) : null,
+      paid_by_name: admin.name,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", current.id)
+    .select("*, customers(name, business_name)")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json(mapReceivable(data));
+});
+
+// Estorno da baixa (pagamento lançado errado): o título volta a ficar em aberto.
+app.post("/admin/receivables/:id/unpay", async (c) => {
+  const admin = await requirePerm(c, "financeiro.titulos");
+  const current = await receivableOf(admin, c.req.param("id"));
+  const { data, error } = await eco()
+    .from("receivables")
+    .update({ paid: false, paid_amount: null, paid_at: null, payment_method: null, paid_by_name: null, updated_at: new Date().toISOString() })
+    .eq("id", current.id)
+    .select("*, customers(name, business_name)")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json(mapReceivable(data));
+});
+
+app.delete("/admin/receivables/:id", async (c) => {
+  const admin = await requirePerm(c, "financeiro.titulos");
+  const current = await receivableOf(admin, c.req.param("id"));
+  if (current.paid) throw new ApiError(422, "ALREADY_PAID", "Título com baixa não pode ser excluído. Estorne antes.");
+  await eco().from("receivables").delete().eq("id", current.id);
+  return c.json({ ok: true });
+});
+
+// Aba Financeiro da ficha do cliente (Novo pedido / app do vendedor): só cliente da carteira de quem pergunta.
+app.get("/admin/sales/customers/:id/finance", async (c) => {
+  const admin = await requirePerm(c, "pedidos.criar");
+  const { data: customer } = await eco().from("customers").select("*").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!customer || !inPortfolio(customer, await salesPortfolio(admin))) throw new ApiError(404, "NOT_FOUND");
+  const [{ data: rows }, { data: settings }] = await Promise.all([
+    eco()
+      .from("receivables")
+      .select("*")
+      .eq("company_id", admin.company_id)
+      .eq("customer_id", customer.id)
+      .order("due_date", { ascending: false })
+      .limit(60),
+    eco().from("store_settings").select("allow_blocked_customer_orders").eq("company_id", admin.company_id).single(),
+  ]);
+  const receivables = (rows ?? []).map(mapReceivable);
+  // Resumo sobre TODOS os títulos sem baixa (a lista acima mostra os 60 mais recentes).
+  const summary = (await customerFinanceSummary(admin.company_id as string, customer.id as string));
+  const { allowBlockedCustomerOrders: _allow, ...rest } = summary;
+  return c.json({ receivables, summary: rest, allowBlockedCustomerOrders: !!settings?.allow_blocked_customer_orders });
+});
+
+// Libera o pedido retido (cliente bloqueado) pra seguir pra separação.
+app.post("/admin/orders/:id/release", async (c) => {
+  const admin = await requirePerm(c, "financeiro.liberar");
+  const { data: order, error } = await eco()
+    .from("orders")
+    .update({ financial_hold: false, financial_released_at: new Date().toISOString(), financial_released_by: admin.name })
+    .eq("id", c.req.param("id"))
+    .eq("company_id", admin.company_id)
+    .eq("financial_hold", true)
+    .select("*")
+    .maybeSingle();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  if (!order) throw new ApiError(404, "NOT_FOUND", "Pedido não está aguardando o financeiro.");
+  const { data: items } = await eco().from("order_items").select("*").eq("order_id", order.id);
+  const { data: history } = await eco().from("order_status_history").select("*").eq("order_id", order.id);
+  return c.json(mapOrder({ ...order, order_status_history: history }, items ?? [], await fetchOrderAdjustments(order.id)));
 });
 
 // Rascunhos ("Salvar e continuar depois"): ficam no servidor, por vendedor, pra abrir de qualquer aparelho.

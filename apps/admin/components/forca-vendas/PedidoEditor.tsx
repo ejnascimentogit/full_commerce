@@ -44,6 +44,7 @@ const SERVER_ERRORS: Record<string, string> = {
   INVALID_PRICE: "Preço inválido em um item.",
   BELOW_MIN_ORDER_VALUE: "Pedido abaixo do valor mínimo da loja.",
   FORBIDDEN: "Você não tem permissão para digitar pedidos.",
+  CUSTOMER_BLOCKED: "Cliente bloqueado. Favor contatar o financeiro da empresa.",
 };
 
 function newDraftId(): string {
@@ -60,6 +61,7 @@ export function PedidoEditor({
   settings,
   products,
   draft,
+  financeBlocked,
   onSent,
   onBack,
   onDraftSaved,
@@ -69,6 +71,8 @@ export function PedidoEditor({
   settings: StoreSettings;
   products: SalesProduct[] | null;
   draft?: OrderDraft;
+  /** Cliente com título vencido (e a empresa aceita pedido assim): avisa que o pedido fica aguardando o financeiro. */
+  financeBlocked?: boolean;
   onSent: (order: Order) => void;
   onBack: () => void;
   onDraftSaved: (draft: OrderDraft) => void;
@@ -108,7 +112,17 @@ export function PedidoEditor({
           productsById,
           subtotal: totals.subtotal,
           minOrderValue: settings.minOrderValue,
-        });
+        }).concat(
+          financeBlocked
+            ? [
+                {
+                  level: "warning" as const,
+                  code: "CUSTOMER_FINANCE_HOLD",
+                  message: "Cliente com título vencido: o pedido vai ficar aguardando liberação do financeiro.",
+                },
+              ]
+            : [],
+        );
   const errorCount = alerts.filter((a) => a.level === "error").length;
 
   const filteredProducts = useMemo(() => {

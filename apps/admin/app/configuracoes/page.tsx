@@ -62,8 +62,8 @@ const CONFIG_SECTIONS = [
   },
   {
     id: "forca-vendas",
-    title: "Força de vendas: faixa de preço",
-    help: "Desconto máximo e acréscimo máximo (%) que o vendedor pode aplicar sobre o preço de tabela no Novo pedido. Protege o markup e evita preço abusivo. Cada produto pode ter limite próprio no cadastro.",
+    title: "Força de vendas: faixa de preço e cliente bloqueado",
+    help: "Desconto máximo e acréscimo máximo (%) que o vendedor pode aplicar sobre o preço de tabela no Novo pedido, e se cliente com título vencido pode receber pedido (fica aguardando o financeiro) ou é bloqueado já no Iniciar pedido.",
   },
   {
     id: "rota",

@@ -17,6 +17,9 @@ import type {
   CompanyAdminLogin,
   CompanyProfile,
   CreateAdminOrderInput,
+  CustomerFinance,
+  Receivable,
+  ReceivableInput,
   Customer,
   DeliveryRegion,
   DocumentType,
@@ -297,6 +300,19 @@ export interface ApiClient {
   getSalesCustomers(): Promise<Customer[]>;
   /** App do vendedor, aba Pedidos: pedidos dos clientes da carteira + os que ele digitou, últimos 90 dias. */
   getSalesOrders(): Promise<SalesOrder[]>;
+  /** Aba Financeiro da ficha: títulos do cliente, resumo (em aberto/vencido/bloqueado) e a regra de cliente bloqueado. */
+  getSalesCustomerFinance(customerId: string): Promise<CustomerFinance>;
+  // ---------- Contas a receber (Financeiro -> Contas a receber) ----------
+  getReceivables(query?: { customerId?: string; status?: "open" | "overdue" | "paid" | "all" }): Promise<Receivable[]>;
+  createReceivable(input: ReceivableInput): Promise<Receivable>;
+  updateReceivable(id: string, patch: Partial<Omit<ReceivableInput, "customerId">>): Promise<Receivable>;
+  /** Baixa: valor pago e data do pagamento. */
+  payReceivable(id: string, input: { paidAmount: number; paidAt: string; paymentMethod?: string }): Promise<Receivable>;
+  /** Estorna a baixa (volta a ficar em aberto). */
+  unpayReceivable(id: string): Promise<Receivable>;
+  deleteReceivable(id: string): Promise<void>;
+  /** Libera o pedido retido de cliente bloqueado (permissão financeiro.liberar). */
+  releaseOrder(id: string): Promise<Order>;
   /** Últimos pedidos do cliente (aba Histórico da ficha) — só de cliente da carteira. */
   getSalesCustomerOrders(customerId: string): Promise<Order[]>;
   /** Produtos ativos com preço de tabela, promoção automática, estoque e faixa de preço (aba Produtos do pedido). */

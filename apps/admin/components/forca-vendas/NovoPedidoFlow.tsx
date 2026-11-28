@@ -21,7 +21,7 @@ import { PedidoEditor } from "@/components/forca-vendas/PedidoEditor";
 type Step =
   | { kind: "clientes" }
   | { kind: "ficha"; customer: Customer }
-  | { kind: "pedido"; customer: Customer; draft?: OrderDraft }
+  | { kind: "pedido"; customer: Customer; draft?: OrderDraft; financeBlocked?: boolean }
   | { kind: "enviado"; order: QueuedResult; customer: Customer };
 
 // Fluxo do Novo pedido (carteira -> ficha do cliente -> pedido em abas -> enviado), usado em dois lugares: no painel
@@ -43,6 +43,10 @@ export function NovoPedidoFlow({
   const api = useSalesApi();
   const allowed = userCan(user, "pedidos.criar");
   const [step, setStep] = useState<Step>({ kind: "clientes" });
+  const [holdSeen, setHoldSeen] = useState(false);
+  useEffect(() => {
+    if (step.kind === "enviado") setHoldSeen(false);
+  }, [step.kind]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [drafts, setDrafts] = useState<OrderDraft[]>([]);
   const [settings, setSettings] = useState<StoreSettings | null>(null);
@@ -125,7 +129,7 @@ export function NovoPedidoFlow({
           onPick={(customer) => setStep({ kind: "ficha", customer })}
           onResumeDraft={(draft) => {
             const customer = customers.find((c) => c.id === draft.customerId);
-            if (customer) setStep({ kind: "pedido", customer, draft });
+            if (customer) setStep({ kind: "pedido", customer, draft, financeBlocked: customer.financeBlocked });
           }}
           onDeleteDraft={deleteDraft}
         />
@@ -135,7 +139,9 @@ export function NovoPedidoFlow({
           settings={settings}
           regions={regions}
           onBack={() => setStep({ kind: "clientes" })}
-          onStart={() => setStep({ kind: "pedido", customer: step.customer })}
+          onStart={(finance) =>
+            setStep({ kind: "pedido", customer: step.customer, financeBlocked: finance?.summary.blocked ?? step.customer.financeBlocked })
+          }
         />
       ) : step.kind === "pedido" && settings && user ? (
         <PedidoEditor
@@ -145,6 +151,7 @@ export function NovoPedidoFlow({
           settings={settings}
           products={products}
           draft={step.draft}
+          financeBlocked={step.financeBlocked}
           onBack={() => setStep({ kind: "ficha", customer: step.customer })}
           onDraftSaved={rememberDraft}
           onSent={(order) => {
@@ -156,11 +163,29 @@ export function NovoPedidoFlow({
         />
       ) : step.kind === "enviado" ? (
         <div className="bg-white border border-slate-200 rounded-lg p-6 text-center">
+          {step.order.financialHold && !holdSeen && (
+            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
+              <div className="bg-white rounded-xl p-6 max-w-sm w-full text-center" role="alertdialog" aria-label="Pedido aguardando o financeiro">
+                <p className="text-4xl mb-2" aria-hidden>
+                  ⏳
+                </p>
+                <h3 className="text-lg font-semibold text-slate-900">Pedido enviado</h3>
+                <p className="text-sm text-slate-600 mt-2">Aguardando liberação do financeiro: o cliente tem título vencido.</p>
+                <button type="button" onClick={() => setHoldSeen(true)} className="mt-5 w-full bg-brand-600 text-white font-medium rounded-md py-2.5">
+                  Ok
+                </button>
+              </div>
+            </div>
+          )}
           <p className="text-4xl mb-2" aria-hidden>
-            {step.order.queued ? "📶" : "✅"}
+            {step.order.queued ? "📶" : step.order.financialHold ? "⏳" : "✅"}
           </p>
           <h2 className="text-lg font-semibold text-slate-900">
-            {step.order.queued ? "Pedido salvo no aparelho" : `Pedido ${step.order.orderNumber} enviado`}
+            {step.order.queued
+              ? "Pedido salvo no aparelho"
+              : step.order.financialHold
+                ? `Pedido ${step.order.orderNumber} aguardando o financeiro`
+                : `Pedido ${step.order.orderNumber} enviado`}
           </h2>
           <p className="text-sm text-slate-500 mt-1">
             {step.order.queued
