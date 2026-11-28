@@ -117,11 +117,10 @@ export default function ClientesPage() {
                   </span>
                 </td>
                 <td className="px-4 py-2.5">
-                  {canEdit && (
-                    <button type="button" onClick={() => setEditing(c)} className="text-brand-600 hover:underline text-xs font-medium">
-                      Editar
-                    </button>
-                  )}
+                  {/* Sem "Editar clientes" no perfil: só consulta (abre o cadastro bloqueado, sem Salvar). */}
+                  <button type="button" onClick={() => setEditing(c)} className="text-brand-600 hover:underline text-xs font-medium">
+                    {canEdit ? "Editar" : "Ver"}
+                  </button>
                 </td>
               </tr>
             ))}
@@ -146,6 +145,7 @@ export default function ClientesPage() {
       {editing && (
         <EditCustomerModal
           customer={editing}
+          readOnly={!canEdit}
           staff={staff}
           salesTeam={salesTeam}
           regions={regions}
@@ -162,6 +162,7 @@ export default function ClientesPage() {
 
 function EditCustomerModal({
   customer,
+  readOnly = false,
   regions,
   staff,
   salesTeam,
@@ -169,6 +170,7 @@ function EditCustomerModal({
   onSaved,
 }: {
   customer: Customer;
+  readOnly?: boolean;
   regions: DeliveryRegion[];
   staff: AdminUser[];
   salesTeam: SalesPerson[];
@@ -307,7 +309,9 @@ function EditCustomerModal({
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl p-6 max-h-[90vh] overflow-y-auto">
-        <h2 className="font-semibold text-slate-900 mb-4">Editar cliente</h2>
+        <h2 className="font-semibold text-slate-900 mb-4">{readOnly ? "Cliente" : "Editar cliente"}</h2>
+        {readOnly && <p className="text-xs text-slate-500 -mt-3 mb-3">Só consulta: seu perfil não tem “Editar clientes”.</p>}
+        <fieldset disabled={readOnly} className="min-w-0 disabled:opacity-90">
 
         <div className="bg-slate-50 border border-slate-200 rounded-md p-3 mb-4 text-sm space-y-2">
           <div className="flex justify-between gap-3">
@@ -547,19 +551,28 @@ function EditCustomerModal({
             </select>
           </div>
         </div>
+        </fieldset>
         {saveError && <p className="text-sm text-red-700 mb-2">{saveError}</p>}
         <div className="flex justify-end gap-2 mt-5">
-          <button type="button" onClick={onClose} className="text-sm text-slate-600 px-4 py-2 hover:bg-slate-50 rounded-md">
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="bg-brand-600 text-white font-semibold rounded-md px-4 py-2 text-sm hover:bg-brand-700 disabled:opacity-50"
-          >
-            {saving ? "Salvando..." : "Salvar"}
-          </button>
+          {readOnly ? (
+            <button type="button" onClick={onClose} className="border border-slate-300 text-sm text-slate-700 px-4 py-2 hover:bg-slate-50 rounded-md">
+              Fechar
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={onClose} className="text-sm text-slate-600 px-4 py-2 hover:bg-slate-50 rounded-md">
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="bg-brand-600 text-white font-semibold rounded-md px-4 py-2 text-sm hover:bg-brand-700 disabled:opacity-50"
+              >
+                {saving ? "Salvando..." : "Salvar"}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
