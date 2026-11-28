@@ -338,15 +338,20 @@ export interface CartSyncInput {
   discarded?: boolean;
 }
 
-export type OrderStatus =
-  | "PENDING"
-  | "AWAITING_PAYMENT"
-  | "PAID"
-  | "PREPARING"
-  | "OUT_FOR_DELIVERY"
-  | "DELIVERED"
-  | "CANCELLED"
-  | "REFUNDED";
+/**
+ * Situação do pedido (fluxo operacional, como no ERP): Bloqueado -> Liberado -> Montado -> Faturado -> Em entrega ->
+ * Entregue, ou Cancelado. Pagamento NÃO é status: fica em `paymentStatus` (financeiro).
+ * - BLOCKED: tem pelo menos um motivo em `blockReasons` (financeiro, pagamento, estoque, cadastro).
+ * - RELEASED: preço, cliente e estoque ok; pode ir para a logística.
+ * - ASSEMBLED: montado/separado pela logística. INVOICED: nota fiscal emitida.
+ */
+export type OrderStatus = "BLOCKED" | "RELEASED" | "ASSEMBLED" | "INVOICED" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+
+/** Por que o pedido está bloqueado. Cada motivo sai quando alguém resolve (financeiro libera, pagamento confirmado…). */
+export type OrderBlockReason = "financeiro" | "pagamento" | "estoque" | "cadastro";
+
+/** Pagamento é informação do financeiro, separada do fluxo do pedido. */
+export type OrderPaymentStatus = "pending" | "confirmed" | "refunded";
 
 export interface OrderItem {
   productId: string;
@@ -400,6 +405,12 @@ export interface Order {
   /** Pedido de cliente bloqueado (título vencido) enviado com a configuração que permite: fica aguardando liberação do
    * financeiro e não avança para separação até ser liberado. */
   financialHold?: boolean;
+  /** Motivos do bloqueio (vazio = liberado). */
+  blockReasons?: OrderBlockReason[];
+  /** Pagamento: pendente, confirmado pelo financeiro ou estornado. */
+  paymentStatus?: OrderPaymentStatus;
+  paymentConfirmedAt?: string;
+  paymentConfirmedBy?: string;
   financialReleasedAt?: string;
   financialReleasedBy?: string;
   /** Liberação financeira: aguardando, liberado ou não liberado (pedido parado, com observação para o vendedor). */

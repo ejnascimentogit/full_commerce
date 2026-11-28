@@ -295,3 +295,16 @@ Fica em **Comercial → Área de vendas** e só o administrador edita. São trê
   - **Atendimento:** todos os clientes.
 - **Setores padrão:** Administrativo, Vendas, Financeiro, Diretoria (vê todas as Atividades), Tecnologia, Logística, Compras e Atendimento.
 - **Logins atuais:** os perfis que já existem ganharam painel, app e todos os clientes, então ninguém perdeu acesso. Logins sem perfil continuam como antes.
+
+### Status do pedido: Bloqueado → Liberado → Montado → Faturado → Em entrega → Entregue
+
+- **Bloqueado:** o pedido sempre mostra o motivo, e cada motivo sai de um jeito:
+  - **financeiro** (título vencido): sai pela tela Financeiro → Liberação.
+  - **aguardando pagamento** (loja e app do cliente com PIX ou cartão): sai quando alguém com *Lançar e dar baixa em títulos* clica em **Confirmar pagamento**, no pedido ou em Liberação → "Aguardando pagamento (loja)".
+  - **estoque** (item acima do estoque): sai pelo botão **"Estoque conferido: liberar"** no pedido.
+
+  Quando o último motivo sai, o pedido vira **Liberado** sozinho.
+- **Liberado → Montado → Faturado → Em entrega → Entregue:** o painel avança um passo por vez. **Faturado** é marcado à mão por enquanto; a emissão da nota fiscal ainda vai ser definida.
+- **Pagamento** não é status. Aparece no pedido como *Pagamento pendente / confirmado / estornado*.
+- **App do vendedor:** mostra os mesmos status, com o motivo do bloqueio e a barra de andamento.
+- **Loja e app do cliente:** mostram "Em análise" ou "Aguardando pagamento" e, depois, Pedido confirmado, Em separação, Nota fiscal emitida, Saiu para entrega e Entregue.

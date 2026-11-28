@@ -319,6 +319,9 @@ function createRestApiClient(baseUrl: string): ApiClient {
     },
     releaseOrder: (id: string, note?: string) =>
       request<Order>(`/api/admin/orders/${id}/release`, { method: "POST", body: JSON.stringify({ note }), tokenKey: ADMIN_TOKEN_KEY }),
+    confirmOrderPayment: (id: string) => request<Order>(`/api/admin/orders/${id}/payment-confirm`, { method: "POST", tokenKey: ADMIN_TOKEN_KEY }),
+    releaseOrderBlock: (id: string, reason: "estoque" | "cadastro") =>
+      request<Order>(`/api/admin/orders/${id}/release-block`, { method: "POST", body: JSON.stringify({ reason }), tokenKey: ADMIN_TOKEN_KEY }),
     rejectFinancialOrder: (id: string, note: string) =>
       request<Order>(`/api/admin/orders/${id}/financial-reject`, { method: "POST", body: JSON.stringify({ note }), tokenKey: ADMIN_TOKEN_KEY }),
     getFinancialHolds: (status = "pending") =>

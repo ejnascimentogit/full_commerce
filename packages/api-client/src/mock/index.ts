@@ -31,6 +31,7 @@ import type {
   Customer,
   CustomerFinance,
   OrderIssue,
+  OrderBlockReason,
   OrderAuthorization,
   SalesPerson,
   SalesPersonInput,
@@ -131,6 +132,9 @@ import {
   matchRegionByNeighborhood,
   packSizeOf,
   unitPriceOf,
+  initialOrderState,
+  nextOrderStatus,
+  releaseBlockReason,
 } from "../domain";
 import { isValidDocument } from "../documents";
 import {
@@ -208,6 +212,7 @@ function convertQuoteToOrderMock(
   const total = Math.max(0, subtotal) + shipping;
   const now = new Date().toISOString();
 
+  const quoteState = initialOrderState({ origin: "loja", paymentMethod: input.paymentMethod, stockShort: stockShort(items) });
   const order: Order = {
     id: `order-${Date.now()}`,
     orderNumber: nextOrderNumber(),
@@ -221,11 +226,8 @@ function convertQuoteToOrderMock(
     discount: 0,
     shipping,
     total,
-    status: "PAID",
-    statusHistory: [
-      { status: "PENDING", changedAt: now },
-      { status: "PAID", changedAt: now },
-    ],
+    ...quoteState,
+    statusHistory: [{ status: quoteState.status, changedAt: now }],
     createdAt: now,
   };
   const saved = saveOrder(order);
@@ -420,6 +422,7 @@ export const mockApiClient: ApiClient = {
     const totals = calculateOrderTotals(items, shipping, { discount });
     const now = new Date().toISOString();
 
+    const storeState = initialOrderState({ origin: "loja", paymentMethod: input.paymentMethod, stockShort: stockShort(items) });
     const order: Order = {
       id: `order-${Date.now()}`,
       orderNumber: nextOrderNumber(),
@@ -430,11 +433,8 @@ export const mockApiClient: ApiClient = {
       paymentMethod: input.paymentMethod,
       installments: input.paymentMethod === "credit" ? input.installments : undefined,
       ...totals,
-      status: "PAID",
-      statusHistory: [
-        { status: "PENDING", changedAt: now },
-        { status: "PAID", changedAt: now },
-      ],
+      ...storeState,
+      statusHistory: [{ status: storeState.status, changedAt: now }],
       createdAt: now,
     };
 
@@ -457,7 +457,9 @@ export const mockApiClient: ApiClient = {
 
   async advanceOrderStatus(id: string, status: OrderStatus): Promise<Order> {
     await delay(300);
-    if (findOrderById(id)?.financialHold && ["PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"].includes(status)) throw new Error("FINANCIAL_HOLD");
+    const current = findOrderById(id);
+    // Bloqueado só sai quando os motivos são resolvidos (financeiro, pagamento, estoque); cancelar pode sempre.
+    if (current && status !== "CANCELLED" && (current.status === "BLOCKED" || status !== nextOrderStatus(current.status))) throw new Error("INVALID_TRANSITION");
     const order = advanceOrderStatusStore(id, status);
     if (!order) throw new Error(`Order not found: ${id}`);
     return order;
@@ -466,7 +468,7 @@ export const mockApiClient: ApiClient = {
   async updateOrderItems(id: string, adjustments: { productId: string; finalQuantity: number }[]): Promise<Order> {
     await delay(300);
     const existing = findOrderById(id);
-    if (existing && (existing.status === "OUT_FOR_DELIVERY" || existing.status === "DELIVERED") && !getSettings().allowAdjustmentsAfterDispatch) {
+    if (existing && (existing.status === "INVOICED" || existing.status === "OUT_FOR_DELIVERY" || existing.status === "DELIVERED") && !getSettings().allowAdjustmentsAfterDispatch) {
       throw new Error("ORDER_ALREADY_DISPATCHED");
     }
     const adminId = getAdminSessionUserId();
@@ -946,7 +948,7 @@ export const mockApiClient: ApiClient = {
     await delay();
     const order = findOrderById(id);
     if (!order?.financialHold) throw new Error("NOT_FOUND");
-    return replaceOrder({ ...order, financialHold: undefined, financialStatus: "released", financialNote: note?.trim() || undefined, financialReleasedAt: new Date().toISOString(), financialReleasedBy: mockCurrentAdmin().name });
+    return replaceOrder({ ...order, ...withHistory(order, releaseBlockReason(order, "financeiro")), financialHold: undefined, financialStatus: "released", financialNote: note?.trim() || undefined, financialReleasedAt: new Date().toISOString(), financialReleasedBy: mockCurrentAdmin().name });
   },
 
   async getSalesOrders(): Promise<SalesOrder[]> {
@@ -1046,6 +1048,27 @@ export const mockApiClient: ApiClient = {
     return listAuthorizations().filter((a) => a.sellerAdminId === admin.id);
   },
 
+  async confirmOrderPayment(id: string): Promise<Order> {
+    await delay();
+    const order = findOrderById(id);
+    if (!order) throw new Error("NOT_FOUND");
+    if (order.paymentStatus === "confirmed") throw new Error("ALREADY_CONFIRMED");
+    return replaceOrder({
+      ...order,
+      ...withHistory(order, releaseBlockReason(order, "pagamento")),
+      paymentStatus: "confirmed",
+      paymentConfirmedAt: new Date().toISOString(),
+      paymentConfirmedBy: mockCurrentAdmin().name,
+    });
+  },
+
+  async releaseOrderBlock(id: string, reason: "estoque" | "cadastro"): Promise<Order> {
+    await delay();
+    const order = findOrderById(id);
+    if (!order || !(order.blockReasons ?? []).includes(reason)) throw new Error("NOT_FOUND");
+    return replaceOrder({ ...order, ...withHistory(order, releaseBlockReason(order, reason)) });
+  },
+
   async rejectFinancialOrder(id: string, note: string): Promise<Order> {
     await delay();
     if (!note?.trim()) throw new Error("NOTE_REQUIRED");
@@ -1059,7 +1082,11 @@ export const mockApiClient: ApiClient = {
     const today = todayInSaoPaulo();
     const customers = new Map(listCustomers().map((c) => [c.id, c]));
     return findAllOrders()
-      .filter((o) => o.financialHold && (status === "all" || (o.financialStatus ?? "pending") === status))
+      .filter((o) =>
+        status === "payment"
+          ? o.status === "BLOCKED" && (o.blockReasons ?? []).includes("pagamento")
+          : o.financialHold && (status === "all" || (o.financialStatus ?? "pending") === status),
+      )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((o) => {
         const c = customers.get(o.customerId);
@@ -1289,6 +1316,7 @@ async function mockCreateSalesOrder(
       return auth;
     }
     const now = new Date().toISOString();
+    const salesState = initialOrderState({ origin: "painel", paymentMethod: input.paymentMethod, financialHold: finance.blocked, stockShort: stockShort(items) });
     const order = saveOrder({
       id: `order-${Date.now()}`,
       orderNumber: nextOrderNumber(),
@@ -1299,11 +1327,8 @@ async function mockCreateSalesOrder(
       paymentMethod: input.paymentMethod,
       installments: input.paymentMethod === "credit" ? input.installments : undefined,
       ...totals,
-      status: "PAID",
-      statusHistory: [
-        { status: "PENDING", changedAt: now },
-        { status: "PAID", changedAt: now },
-      ],
+      ...salesState,
+      statusHistory: [{ status: salesState.status, changedAt: now }],
       createdAt: now,
       origin: "painel",
       sellerName: admin.name,
@@ -1381,5 +1406,21 @@ function mockPortfolio(admin: { id: string; role: string; isManager?: boolean })
   return {
     admins: [admin.id, ...below.map((p) => p.adminId).filter((x): x is string => !!x)],
     reps: below.filter((p) => p.role === "vendedor").map((p) => p.id),
+  };
+}
+
+// Pedido com item acima do estoque (unidade do produto: caixa × quant. master).
+function stockShort(items: OrderItem[]): boolean {
+  return items.some((i) => {
+    const p = findProductById(i.productId);
+    if (!p) return false;
+    const qty = i.quantity * (p.isVariableWeight ? 1 : packSizeOf(p));
+    return qty > p.stock;
+  });
+}
+function withHistory(order: Order, next: { status: OrderStatus; blockReasons: OrderBlockReason[] }) {
+  return {
+    ...next,
+    statusHistory: next.status !== order.status ? [...order.statusHistory, { status: next.status, changedAt: new Date().toISOString() }] : order.statusHistory,
   };
 }

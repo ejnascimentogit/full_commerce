@@ -11,11 +11,12 @@ import { money } from "@/lib/whatsapp";
 // Financeiro -> Liberação de pedidos (bloqueio financeiro): pedidos JÁ no sistema de cliente com título vencido. O
 // financeiro libera para separação/faturamento ou não libera — o pedido fica parado e a observação vai para o vendedor.
 // Não liberado pode ser liberado depois (ex.: o cliente pagou).
-type Filtro = "pending" | "rejected" | "all";
+type Filtro = "pending" | "rejected" | "all" | "payment";
 const FILTROS: [Filtro, string][] = [
   ["pending", "Aguardando"],
   ["rejected", "Não liberados"],
   ["all", "Todos retidos"],
+  ["payment", "Aguardando pagamento (loja)"],
 ];
 const ERRORS: Record<string, string> = {
   NOTE_REQUIRED: "Escreva a observação para o vendedor.",
@@ -25,6 +26,7 @@ const ERRORS: Record<string, string> = {
 export default function LiberacaoPage() {
   const { user } = useAdminAuth();
   const canDecide = userCan(user, "financeiro.liberar");
+  const canConfirmPayment = userCan(user, "financeiro.titulos");
   const [filtro, setFiltro] = useState<Filtro>("pending");
   const [list, setList] = useState<FinancialHoldOrder[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -111,7 +113,15 @@ export default function LiberacaoPage() {
             <li key={o.id}>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
+                  if (filtro === "payment") {
+                    if (!canConfirmPayment) return;
+                    if (!window.confirm(`Confirmar o pagamento do pedido ${o.orderNumber} (${money(o.total)})?`)) return;
+                    await apiClient.confirmOrderPayment(o.id);
+                    setDone(`Pagamento do pedido ${o.orderNumber} confirmado.`);
+                    await load();
+                    return;
+                  }
                   setOpenId(o.id);
                   setNote(o.financialNote ?? "");
                   setError(null);
@@ -131,11 +141,17 @@ export default function LiberacaoPage() {
                 </span>
                 <span className="text-right shrink-0">
                   <span className="block text-sm font-semibold text-slate-900">{money(o.total)}</span>
-                  <span
-                    className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${o.financialStatus === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}
-                  >
-                    {o.financialStatus === "rejected" ? "Não liberado" : "Aguardando"}
-                  </span>
+                  {filtro === "payment" ? (
+                    <span className="inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 bg-emerald-600 text-white">
+                      {canConfirmPayment ? "Confirmar pagamento" : "Aguardando pagamento"}
+                    </span>
+                  ) : (
+                    <span
+                      className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${o.financialStatus === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}
+                    >
+                      {o.financialStatus === "rejected" ? "Não liberado" : "Aguardando"}
+                    </span>
+                  )}
                 </span>
               </button>
             </li>

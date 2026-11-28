@@ -590,6 +590,10 @@ function mapOrder(o: Record<string, unknown>, items: Record<string, unknown>[], 
     note: o.note ?? undefined,
     financialHold: o.financial_hold ? true : undefined,
     financialStatus: o.financial_status ?? undefined,
+    blockReasons: (o.block_reasons as string[] | null) ?? [],
+    paymentStatus: o.payment_status ?? "pending",
+    paymentConfirmedAt: o.payment_confirmed_at ?? undefined,
+    paymentConfirmedBy: o.payment_confirmed_by ?? undefined,
     financialNote: o.financial_note ?? undefined,
     commercialAuthorizedBy: o.commercial_authorized_by ?? undefined,
     financialReleasedAt: o.financial_released_at ?? undefined,
@@ -802,6 +806,12 @@ async function insertOrder(params: {
   const { data: orderNumberRow } = await eco().rpc("next_order_number");
   const orderNumber = orderNumberRow as unknown as string;
   const now = new Date().toISOString();
+  const state = await orderInitialState({
+    origin: (params.extra?.origin as string) === "painel" ? "painel" : "loja",
+    paymentMethod: params.paymentMethod,
+    financialHold: !!params.extra?.financial_hold,
+    items: params.items as Row[],
+  });
 
   const { data: order, error: orderError } = await eco()
     .from("orders")
@@ -817,7 +827,9 @@ async function insertOrder(params: {
       discount: params.discount,
       shipping: params.shipping,
       total: params.total,
-      status: "PAID",
+      status: state.status,
+      block_reasons: state.blockReasons,
+      payment_status: "pending",
       coupon_code: params.couponCode ?? null,
       ...(params.extra ?? {}),
     })
@@ -830,11 +842,61 @@ async function insertOrder(params: {
     .insert(params.items.map((i) => ({ ...i, company_id: params.companyId, order_id: order.id })));
   await eco()
     .from("order_status_history")
-    .insert([
-      { company_id: params.companyId, order_id: order.id, status: "PENDING", changed_at: now },
-      { company_id: params.companyId, order_id: order.id, status: "PAID", changed_at: now },
-    ]);
+    .insert([{ company_id: params.companyId, order_id: order.id, status: state.status, changed_at: now }]);
   return order;
+}
+
+// ---------- Situação do pedido ----------
+// Bloqueado -> Liberado -> Montado -> Faturado -> Em entrega -> Entregue (ou Cancelado). Pagamento é do financeiro
+// (payment_status), não é status. Mesma regra em packages/api-client/src/domain.ts (initialOrderState).
+const ORDER_FLOW = ["BLOCKED", "RELEASED", "ASSEMBLED", "INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"];
+const PREPAID_METHODS = new Set(["pix", "credit", "debit"]);
+
+async function orderInitialState(input: { origin: "loja" | "painel"; paymentMethod: string; financialHold: boolean; items: Row[] }) {
+  const reasons: string[] = [];
+  if (input.financialHold) reasons.push("financeiro");
+  if (input.origin === "loja" && PREPAID_METHODS.has(input.paymentMethod)) reasons.push("pagamento");
+  // Estoque: quantidade (na unidade do produto: caixa × quant. master) acima do disponível.
+  const ids = [...new Set(input.items.map((i) => i.product_id as string))];
+  if (ids.length) {
+    const { data: products } = await eco().from("products").select("*").in("id", ids);
+    const byId = new Map((products ?? []).map((p) => [p.id as string, p]));
+    const short = input.items.some((i) => {
+      const p = byId.get(i.product_id as string);
+      if (!p) return false;
+      const qty = Number(i.quantity) * (p.is_variable_weight ? 1 : packSizeOf(p));
+      return qty > Number(p.stock ?? 0);
+    });
+    if (short) reasons.push("estoque");
+  }
+  return { status: reasons.length ? "BLOCKED" : "RELEASED", blockReasons: reasons };
+}
+
+// Tira um motivo de bloqueio (e o que mais vier em `patch`). Sem motivos, Bloqueado vira Liberado (com histórico).
+async function releaseOrderReason(companyId: string, orderId: string, reason: string, patch: Row = {}) {
+  const { data: order } = await eco().from("orders").select("*").eq("id", orderId).eq("company_id", companyId).maybeSingle();
+  if (!order) throw new ApiError(404, "NOT_FOUND");
+  const reasons = ((order.block_reasons as string[] | null) ?? []).filter((r) => r !== reason);
+  const status = order.status === "BLOCKED" && reasons.length === 0 ? "RELEASED" : order.status;
+  const { data: updated, error } = await eco()
+    .from("orders")
+    .update({ ...patch, block_reasons: reasons, status })
+    .eq("id", order.id)
+    .select("*")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  if (status !== order.status) {
+    await eco().from("order_status_history").insert({ company_id: companyId, order_id: order.id, status, changed_at: new Date().toISOString() });
+  }
+  return updated;
+}
+
+async function fullOrder(order: Row) {
+  const [{ data: items }, { data: history }] = await Promise.all([
+    eco().from("order_items").select("*").eq("order_id", order.id),
+    eco().from("order_status_history").select("*").eq("order_id", order.id),
+  ]);
+  return mapOrder({ ...order, order_status_history: history }, items ?? [], await fetchOrderAdjustments(order.id as string));
 }
 
 // Converte um orçamento (`quotes`) já aceito (`status = 'accepted'`) num
@@ -2023,7 +2085,7 @@ app.get("/admin/orders/:id", async (c) => {
 // Ajuste feito na separação (peso variável, falta de estoque): grava a
 // quantidade realmente enviada por item. estimated_subtotal original nunca
 // é sobrescrito — cliente e loja precisam poder comparar antes x depois.
-const DISPATCHED_STATUSES = new Set(["OUT_FOR_DELIVERY", "DELIVERED"]);
+const DISPATCHED_STATUSES = new Set(["INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"]);
 
 app.patch("/admin/orders/:id/items", async (c) => {
   const admin = await requirePerm(c, "pedidos.ajustar");
@@ -2084,10 +2146,17 @@ app.patch("/admin/orders/:id/items", async (c) => {
 app.patch("/orders/:id/status", async (c) => {
   const admin = await requirePerm(c, "pedidos.status");
   const { status } = await c.req.json();
-  // Pedido de cliente bloqueado aguardando o financeiro não vai pra separação/entrega até ser liberado (cancelar pode).
-  const { data: current } = await eco().from("orders").select("financial_hold").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
-  if (current?.financial_hold && ["PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"].includes(status)) {
-    throw new ApiError(422, "FINANCIAL_HOLD", "Pedido aguardando liberação do financeiro.");
+  // Só um passo por vez no fluxo (Liberado -> Montado -> Faturado -> Em entrega -> Entregue). Bloqueado não avança por
+  // aqui: sai quando cada motivo é resolvido (financeiro, pagamento, estoque). Cancelar pode até antes de entregue.
+  const { data: current } = await eco().from("orders").select("status").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!current) throw new ApiError(404, "NOT_FOUND");
+  if (status === "CANCELLED") {
+    if (current.status === "DELIVERED" || current.status === "CANCELLED") throw new ApiError(422, "INVALID_TRANSITION", "Pedido já entregue ou cancelado.");
+  } else {
+    const next = current.status === "BLOCKED" ? undefined : ORDER_FLOW[ORDER_FLOW.indexOf(current.status as string) + 1];
+    if (status !== next) {
+      throw new ApiError(422, current.status === "BLOCKED" ? "ORDER_BLOCKED" : "INVALID_TRANSITION", current.status === "BLOCKED" ? "Pedido bloqueado: resolva o motivo antes." : "Passo inválido no fluxo do pedido.");
+    }
   }
   const { data: order, error } = await eco()
     .from("orders")
@@ -3000,25 +3069,41 @@ app.get("/admin/sales/customers/:id/finance", async (c) => {
 app.post("/admin/orders/:id/release", async (c) => {
   const admin = await requirePerm(c, "financeiro.liberar");
   const body = await c.req.json().catch(() => ({}));
-  const { data: order, error } = await eco()
-    .from("orders")
-    .update({
-      financial_hold: false,
-      financial_status: "released",
-      financial_note: typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 500) : null,
-      financial_released_at: new Date().toISOString(),
-      financial_released_by: admin.name,
-    })
-    .eq("id", c.req.param("id"))
-    .eq("company_id", admin.company_id)
-    .eq("financial_hold", true)
-    .select("*")
-    .maybeSingle();
-  if (error) throw new ApiError(500, "DB_ERROR", error.message);
-  if (!order) throw new ApiError(404, "NOT_FOUND", "Pedido não está aguardando o financeiro.");
-  const { data: items } = await eco().from("order_items").select("*").eq("order_id", order.id);
-  const { data: history } = await eco().from("order_status_history").select("*").eq("order_id", order.id);
-  return c.json(mapOrder({ ...order, order_status_history: history }, items ?? [], await fetchOrderAdjustments(order.id)));
+  const { data: held } = await eco().from("orders").select("id").eq("id", c.req.param("id")).eq("company_id", admin.company_id).eq("financial_hold", true).maybeSingle();
+  if (!held) throw new ApiError(404, "NOT_FOUND", "Pedido não está aguardando o financeiro.");
+  const order = await releaseOrderReason(admin.company_id as string, held.id as string, "financeiro", {
+    financial_hold: false,
+    financial_status: "released",
+    financial_note: typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 500) : null,
+    financial_released_at: new Date().toISOString(),
+    financial_released_by: admin.name,
+  });
+  return c.json(await fullOrder(order));
+});
+
+// Financeiro atesta o pagamento (PIX, cartão, à vista): pagamento confirmado e sai o bloqueio "aguardando pagamento".
+app.post("/admin/orders/:id/payment-confirm", async (c) => {
+  const admin = await requirePerm(c, "financeiro.titulos");
+  const { data: current } = await eco().from("orders").select("payment_status, status").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!current) throw new ApiError(404, "NOT_FOUND");
+  if (current.payment_status === "confirmed") throw new ApiError(409, "ALREADY_CONFIRMED", "Pagamento já confirmado.");
+  if (current.status === "CANCELLED") throw new ApiError(422, "ORDER_CANCELLED");
+  const order = await releaseOrderReason(admin.company_id as string, c.req.param("id"), "pagamento", {
+    payment_status: "confirmed",
+    payment_confirmed_at: new Date().toISOString(),
+    payment_confirmed_by: admin.name,
+  });
+  return c.json(await fullOrder(order));
+});
+
+// Bloqueio resolvido na empresa (estoque conferido, cadastro corrigido).
+app.post("/admin/orders/:id/release-block", async (c) => {
+  const admin = await requirePerm(c, "pedidos.status");
+  const { reason } = await c.req.json().catch(() => ({}));
+  if (reason !== "estoque" && reason !== "cadastro") throw new ApiError(422, "INVALID_REASON");
+  const { data: current } = await eco().from("orders").select("block_reasons").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!current || !((current.block_reasons as string[] | null) ?? []).includes(reason)) throw new ApiError(404, "NOT_FOUND");
+  return c.json(await fullOrder(await releaseOrderReason(admin.company_id as string, c.req.param("id"), reason)));
 });
 
 // Financeiro não libera: o pedido continua no sistema, parado (não vai pra separação), e a observação vai pro vendedor.
@@ -3051,10 +3136,14 @@ app.get("/admin/financial-holds", async (c) => {
     .from("orders")
     .select("*, customers(name, business_name)")
     .eq("company_id", admin.company_id)
-    .eq("financial_hold", true)
     .order("created_at", { ascending: false })
     .limit(300);
-  if (status !== "all") query = query.eq("financial_status", status);
+  // "payment": pedidos da loja bloqueados aguardando a confirmação do pagamento; os demais, retidos no financeiro.
+  if (status === "payment") query = query.eq("status", "BLOCKED").contains("block_reasons", ["pagamento"]);
+  else {
+    query = query.eq("financial_hold", true);
+    if (status !== "all") query = query.eq("financial_status", status);
+  }
   const { data, error } = await query;
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   const visible = await adminCustomerIds(admin);

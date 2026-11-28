@@ -27,7 +27,7 @@ export default function DashboardPage() {
 
   const overdueActivities = activities.filter(isOverdue).length;
 
-  const pendingDelivery = orders.filter((o) => o.status === "PREPARING" || o.status === "OUT_FOR_DELIVERY").length;
+  const pendingDelivery = orders.filter((o) => o.status === "RELEASED" || o.status === "ASSEMBLED" || o.status === "INVOICED" || o.status === "OUT_FOR_DELIVERY").length;
   const revenue = orders.reduce((sum, o) => sum + o.total, 0);
 
   // Faturamento por dia (últimos 7 dias, incluindo hoje).

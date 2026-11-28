@@ -295,7 +295,7 @@ export function createOfflineSalesApi(options: {
       discount: 0,
       shipping: 0,
       total: entry.meta.total ?? 0,
-      status: "PENDING",
+      status: "RELEASED",
       statusHistory: [],
       createdAt: entry.createdAt,
       origin: "painel",
