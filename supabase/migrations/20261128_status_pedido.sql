@@ -4,6 +4,9 @@
 -- CÓPIA ANTES (rodar antes desta migration): backup.orders_status_20261128 e backup.order_status_history_20261128.
 -- Volta: supabase/rollback/20261128_status_pedido_rollback.sql
 
+-- A trava antiga de status (PENDING, PAID...) sai antes da conversão; a nova entra no fim.
+alter table ecommerce.orders drop constraint if exists orders_status_check;
+
 alter table ecommerce.orders
   add column if not exists block_reasons text[] not null default '{}',
   add column if not exists payment_status text not null default 'pending',
@@ -38,7 +41,6 @@ update ecommerce.order_status_history set status = case
   when status = 'REFUNDED' then 'CANCELLED'
   else status end;
 
-alter table ecommerce.orders drop constraint if exists orders_status_check;
 alter table ecommerce.orders add constraint orders_status_check
   check (status in ('BLOCKED', 'RELEASED', 'ASSEMBLED', 'INVOICED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'));
 alter table ecommerce.orders drop constraint if exists orders_payment_status_check;

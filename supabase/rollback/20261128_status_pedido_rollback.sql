@@ -13,6 +13,8 @@ update ecommerce.order_status_history h set status = b.status from backup.order_
 update ecommerce.order_status_history set status = case status
   when 'BLOCKED' then 'PENDING' when 'RELEASED' then 'PAID' when 'ASSEMBLED' then 'PREPARING' when 'INVOICED' then 'PREPARING' else status end
   where id not in (select id from backup.order_status_history_20261128);
+alter table ecommerce.orders add constraint orders_status_check
+  check (status in ('PENDING', 'AWAITING_PAYMENT', 'PAID', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'REFUNDED'));
 drop index if exists ecommerce.orders_status_idx;
 alter table ecommerce.orders drop column if exists block_reasons, drop column if exists payment_status,
   drop column if exists payment_confirmed_at, drop column if exists payment_confirmed_by;
