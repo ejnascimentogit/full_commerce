@@ -258,3 +258,40 @@ Cada pessoa da equipe (`staff`) tem um **perfil de acesso**; o administrador da 
 **Financeiro:** o pedido de cliente com título vencido já está no sistema, retido. Em **Financeiro → Liberação de pedidos**, quem tem *Liberar pedido de cliente bloqueado* vê o valor vencido, o valor em aberto e os dias de atraso, e escolhe:
 - **Liberar para separação:** o pedido segue para separação e faturamento.
 - **Não liberar:** a observação é obrigatória. O pedido fica parado e o vendedor vê "⚠ Bloqueado no financeiro" com a observação. Ele ainda pode ser liberado depois, por exemplo quando o cliente pagar.
+
+### Área de vendas (gerente → supervisor → vendedor)
+
+Fica em **Comercial → Área de vendas** e só o administrador edita. São três abas: Vendedores, Supervisores e Gerentes.
+- **Código:** cada cargo tem a própria sequência por empresa (vendedor 001, 002…; supervisor 001…; gerente 001…). O sistema gera o código ao salvar e ele não pode ser editado.
+- **Superior obrigatório:** o vendedor precisa de um supervisor e o supervisor precisa de um gerente.
+- **Login da Equipe (opcional):** é o login com que a pessoa entra no app do vendedor e no painel. Cada login só pode estar vinculado a um cadastro.
+- **Inativar:** não dá para inativar quem ainda tem equipe ativa abaixo.
+
+**Cliente:** em Clientes → editar/novo, o bloco **Área de vendas** tem o vendedor, que você escolhe. Supervisor e gerente aparecem sozinhos, conforme o cadastro do vendedor.
+
+**Carteira e autorização:** o vendedor vê os clientes dele, o supervisor vê os dos vendedores dele e o gerente vê os dos supervisores dele. O administrador vê todos. A autorização de preço segue a mesma regra. Um login que ainda não foi vinculado na Área de vendas continua com a regra antiga da Equipe (setor/supervisor/gerente). Cada pedido grava o vendedor, o supervisor e o gerente do cliente no momento da venda.
+
+### Usuário: perfil, setor, canal de acesso e carteira
+
+- **Perfil** decide o que a pessoa pode fazer. **Setor** só classifica a área. **Cargo comercial** (Área de vendas) decide a hierarquia e a carteira. São três coisas separadas.
+- **Um login por pessoa.** O canal é uma permissão do perfil:
+  - **Acessar o painel (ADM)**;
+  - **Acessar o app de vendas**.
+
+  Para os três tipos de vendedor (só app, só ADM, os dois), use o perfil Vendedor (só app) e libere ou bloqueie o canal só para a pessoa, ou crie um perfil próprio. O servidor confere o canal em toda chamada (cabeçalho `X-Client-Channel`), e a tela de entrada avisa "seu usuário não tem acesso…".
+- **Ver todos os clientes (fora da carteira):** sem essa permissão, a pessoa vê no painel só os clientes da carteira dela, e isso vale também para pedidos, títulos e liberação financeira. É a permissão de Financeiro e Atendimento.
+- **Informações comerciais no cadastro do usuário** (Configurações → Equipe):
+  - cargo comercial (vendedor, supervisor ou gerente);
+  - código automático;
+  - código no ERP;
+  - supervisor ou gerente responsável.
+
+  Mudar de cargo cria um cadastro novo; o antigo fica no histórico, sem login.
+- **Perfis padrão:**
+  - **Administrador** e **Diretor:** tudo, inclusive autorizar preço e liberar no financeiro.
+  - **Gerente** e **Supervisor:** painel, autorizar preço, pedidos e carteira da equipe.
+  - **Vendedor:** só o app, com a própria carteira.
+  - **Financeiro:** títulos, liberação de pedidos e todos os clientes.
+  - **Atendimento:** todos os clientes.
+- **Setores padrão:** Administrativo, Vendas, Financeiro, Diretoria (vê todas as Atividades), Tecnologia, Logística, Compras e Atendimento.
+- **Logins atuais:** os perfis que já existem ganharam painel, app e todos os clientes, então ninguém perdeu acesso. Logins sem perfil continuam como antes.

@@ -22,6 +22,9 @@ export type AdminPermissionKey =
  * Nomes e descrições para a tela: packages/api-client/src/permissions-catalog.ts.
  */
 export type PermissionKey =
+  | "acesso.adm"
+  | "acesso.app"
+  | "clientes.todos"
   | "pedidos.ver"
   | "pedidos.status"
   | "pedidos.ajustar"
@@ -206,6 +209,8 @@ export interface Customer {
   preferredPaymentMethod?: PaymentMethod;
   /** Vendedor/atendente (AdminUser role "staff") vinculado a este cliente -- usado pelo modo de atribuicao "vendedor_vinculado" das Atividades Automaticas (ver StoreSettings.atividadeAutoModoAtribuicao). Ausente = sem vendedor vinculado, cai pro comportamento manual pra esse cliente especifico. */
   assignedStaffId?: string;
+  /** Vendedor da Área de vendas. Supervisor e gerente vêm da hierarquia dele. */
+  salesRepId?: string;
   /** Só na carteira do vendedor (GET /admin/sales/customers): tem título vencido sem baixa. */
   financeBlocked?: boolean;
   createdAt: string;
@@ -572,6 +577,32 @@ export interface OrderAuthorization {
 export interface FinancialHoldOrder extends Order {
   customerName?: string;
   finance: Partial<CustomerFinance["summary"]>;
+}
+
+/** Área de vendas: gerente -> supervisor -> vendedor. Código sequencial por cargo, gerado pelo sistema. */
+export type SalesRole = "vendedor" | "supervisor" | "gerente";
+
+export interface SalesPerson {
+  id: string;
+  role: SalesRole;
+  code: number;
+  name: string;
+  /** Superior: supervisor do vendedor, gerente do supervisor. */
+  parentId?: string;
+  /** Login da Equipe vinculado (opcional). */
+  adminId?: string;
+  /** Código no ERP (ex.: CODUSUR do WinThor), para integração. Opcional, não repete na empresa. */
+  erpCode?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface SalesPersonInput {
+  name: string;
+  parentId?: string;
+  adminId?: string | null;
+  erpCode?: string | null;
+  active?: boolean;
 }
 
 export interface OrderDraft {

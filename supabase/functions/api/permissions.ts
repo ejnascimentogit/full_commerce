@@ -10,6 +10,8 @@
 // as duas listas e as dependências não divergem.
 
 export const PERMISSIONS = [
+  "acesso.adm",
+  "acesso.app",
   "pedidos.ver",
   "pedidos.status",
   "pedidos.ajustar",
@@ -29,6 +31,7 @@ export const PERMISSIONS = [
   "produtos.editar",
   "clientes.ver",
   "clientes.editar",
+  "clientes.todos",
   "departamentos.gerenciar",
   "fornecedores.gerenciar",
   "financeiro.ver",
@@ -86,8 +89,12 @@ export function withRequirements(list: readonly Permission[]): Permission[] {
   return [...out];
 }
 
+// Quem ainda está na lista antiga por aba (sem perfil) continua entrando no painel e no app e vendo todos os clientes,
+// como antes das permissões de canal e de carteira existirem.
+const LEGACY_ALWAYS: readonly Permission[] = ["acesso.adm", "acesso.app", "clientes.todos"];
+
 export function expandLegacyPermissions(legacy: readonly string[] | null | undefined): Permission[] {
-  const out = new Set<Permission>();
+  const out = new Set<Permission>(LEGACY_ALWAYS);
   for (const key of legacy ?? []) {
     if (!Object.prototype.hasOwnProperty.call(LEGACY_PERMISSIONS, key)) continue;
     for (const p of LEGACY_PERMISSIONS[key]) out.add(p);

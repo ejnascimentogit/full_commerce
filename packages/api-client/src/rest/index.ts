@@ -8,6 +8,9 @@ import type {
   ReceivableInput,
   OrderDraft,
   OrderAuthorization,
+  SalesPerson,
+  SalesPersonInput,
+  SalesRole,
   FinancialHoldOrder,
   OrderDraftData,
   SalesOrder,
@@ -107,6 +110,10 @@ function createRestApiClient(baseUrl: string): ApiClient {
     return refreshing;
   }
 
+  function clientChannel(): "app" | "adm" {
+    return typeof window !== "undefined" && window.location.pathname.startsWith("/vendedor") ? "app" : "adm";
+  }
+
   async function request<T>(path: string, init?: RequestInit & { tokenKey?: string }, retried = false): Promise<T> {
     const { tokenKey, ...rest } = init ?? {};
     const token = tokenKey ? getToken(tokenKey) : null;
@@ -115,6 +122,8 @@ function createRestApiClient(baseUrl: string): ApiClient {
       headers: {
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        // Canal (painel ou app do vendedor): o servidor só deixa entrar quem tem acesso.adm / acesso.app.
+        ...(path.startsWith("/api/admin") ? { "X-Client-Channel": clientChannel() } : {}),
         ...rest.headers,
       },
     });
@@ -328,6 +337,11 @@ function createRestApiClient(baseUrl: string): ApiClient {
         body: JSON.stringify({ note }),
         tokenKey: ADMIN_TOKEN_KEY,
       }),
+    getSalesTeam: () => request<SalesPerson[]>("/api/admin/sales-team", { tokenKey: ADMIN_TOKEN_KEY }),
+    createSalesPerson: (role: SalesRole, input: SalesPersonInput) =>
+      request<SalesPerson>("/api/admin/sales-team", { method: "POST", body: JSON.stringify({ ...input, role }), tokenKey: ADMIN_TOKEN_KEY }),
+    updateSalesPerson: (id: string, patch: Partial<SalesPersonInput>) =>
+      request<SalesPerson>(`/api/admin/sales-team/${id}`, { method: "PATCH", body: JSON.stringify(patch), tokenKey: ADMIN_TOKEN_KEY }),
     getSalesAuthorizations: () => request<OrderAuthorization[]>("/api/admin/sales/authorizations", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomerOrders: (customerId: string) =>
       request<Order[]>(`/api/admin/sales/customers/${customerId}/orders`, { tokenKey: ADMIN_TOKEN_KEY }),

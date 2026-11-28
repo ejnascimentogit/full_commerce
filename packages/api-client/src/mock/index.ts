@@ -32,6 +32,9 @@ import type {
   CustomerFinance,
   OrderIssue,
   OrderAuthorization,
+  SalesPerson,
+  SalesPersonInput,
+  SalesRole,
   FinancialHoldOrder,
   SalesSnapshot,
   Receivable,
@@ -631,6 +634,52 @@ export const mockApiClient: ApiClient = {
     throw new Error("Cadastro de empresas só existe no modo com backend real (rest), não no mock.");
   },
 
+  async getSalesTeam(): Promise<SalesPerson[]> {
+    await delay();
+    return listSalesTeam();
+  },
+
+  async createSalesPerson(role: SalesRole, input: SalesPersonInput): Promise<SalesPerson> {
+    await delay(200);
+    const all = listSalesTeam();
+    validateMockSalesPerson(role, input, all);
+    const person: SalesPerson = {
+      id: `sp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      role,
+      code: Math.max(0, ...all.filter((p) => p.role === role).map((p) => p.code)) + 1,
+      name: input.name.trim(),
+      parentId: role === "gerente" ? undefined : input.parentId,
+      adminId: input.adminId || undefined,
+      erpCode: input.erpCode?.trim() || undefined,
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    saveSalesTeam([...all, person]);
+    return person;
+  },
+
+  async updateSalesPerson(id: string, patch: Partial<SalesPersonInput>): Promise<SalesPerson> {
+    await delay(200);
+    const all = listSalesTeam();
+    const current = all.find((p) => p.id === id);
+    if (!current) throw new Error("NOT_FOUND");
+    const next: SalesPerson = {
+      ...current,
+      ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+      ...(patch.parentId !== undefined ? { parentId: patch.parentId } : {}),
+      ...(patch.adminId !== undefined ? { adminId: patch.adminId || undefined } : {}),
+      ...(patch.erpCode !== undefined ? { erpCode: patch.erpCode?.trim() || undefined } : {}),
+      ...(patch.active !== undefined ? { active: patch.active } : {}),
+    };
+    validateMockSalesPerson(next.role, next, all, id);
+    if (next.active === false && all.some((p) => p.parentId === id && p.active)) throw new Error("HAS_ACTIVE_CHILDREN");
+    saveSalesTeam(all.map((p) => (p.id === id ? next : p)));
+    if (next.role === "vendedor") {
+      for (const c of listCustomers().filter((c) => c.salesRepId === id)) updateCustomerStore(c.id, { assignedStaffId: next.adminId });
+    }
+    return next;
+  },
+
   async getTeamMembers(): Promise<AdminUser[]> {
     await delay();
     return listTeamMembers();
@@ -809,7 +858,7 @@ export const mockApiClient: ApiClient = {
     const admin = mockCurrentAdmin();
     const today = todayInSaoPaulo();
     const blocked = new Set(listReceivablesStore().filter((r) => !r.paid && r.dueDate < today).map((r) => r.customerId));
-    return customersInPortfolio(listCustomers(), admin.role === "platformAdmin" || admin.isManager ? null : [admin.id]).map((c) => ({
+    return customersInPortfolio(listCustomers(), mockPortfolio(admin)).map((c) => ({
       ...c,
       financeBlocked: blocked.has(c.id) || undefined,
     }));
@@ -903,10 +952,12 @@ export const mockApiClient: ApiClient = {
   async getSalesOrders(): Promise<SalesOrder[]> {
     await delay();
     const admin = mockCurrentAdmin();
-    const all = admin.role === "platformAdmin" || admin.isManager;
+    const portfolio = mockPortfolio(admin);
+    const all = portfolio === null;
     const customers = new Map(listCustomers().map((c) => [c.id, c]));
+    const mine = new Set(customersInPortfolio(listCustomers(), portfolio).map((c) => c.id));
     return findAllOrders()
-      .filter((o) => all || customers.get(o.customerId)?.assignedStaffId === admin.id || o.sellerName === admin.name)
+      .filter((o) => all || mine.has(o.customerId) || o.sellerName === admin.name)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 150)
       .map((o) => {
@@ -953,7 +1004,8 @@ export const mockApiClient: ApiClient = {
 
   async getOrderAuthorizations(status = "pending"): Promise<OrderAuthorization[]> {
     await delay();
-    return listAuthorizations().filter((a) => status === "all" || a.status === status);
+    const scope = mockPortfolio(mockCurrentAdmin());
+    return listAuthorizations().filter((a) => (status === "all" || a.status === status) && (scope === null || scope.admins.includes(a.sellerAdminId)));
   },
 
   async approveOrderAuthorization(id: string, note?: string) {
@@ -1046,17 +1098,26 @@ export const mockApiClient: ApiClient = {
     if (!isValidDocument(input.documentType, input.document)) throw new Error("INVALID_DOCUMENT");
     const region = matchRegionByNeighborhood(listRegions(), input.address.neighborhood);
     // Sem setSessionCustomerId: quem cadastra é o admin, não vira o cliente logado.
-    const { preferredPaymentMethod, assignedStaffId, ...base } = input;
+    const { preferredPaymentMethod, salesRepId, ...rest } = input;
+    const rep = salesRepId ? listSalesTeam().find((p) => p.id === salesRepId && p.role === "vendedor") : undefined;
+    if (salesRepId && !rep) throw new Error("SALES_REP_NOT_FOUND");
+    const { assignedStaffId: legacyStaff, ...base } = rest;
+    const assignedStaffId = rep ? rep.adminId : legacyStaff;
     const customer = createCustomer({ ...base, password: `tmp-${Date.now()}-${Math.random()}`, regionId: region?.id });
     markFirstAccessPending(customer.id);
     // Quem cadastrou = a pessoa logada no painel agora.
     const sessionAdminId = getAdminSessionUserId();
     const admin = sessionAdminId ? findAdminUserById(sessionAdminId) : undefined;
-    return updateCustomerStore(customer.id, { preferredPaymentMethod, assignedStaffId, createdVia: "painel", createdByName: admin?.name });
+    return updateCustomerStore(customer.id, { preferredPaymentMethod, assignedStaffId, salesRepId: rep?.id, createdVia: "painel", createdByName: admin?.name });
   },
 
   async updateCustomer(id, patch): Promise<Customer> {
     await delay(300);
+    if ("salesRepId" in patch) {
+      const rep = patch.salesRepId ? listSalesTeam().find((p) => p.id === patch.salesRepId && p.role === "vendedor") : undefined;
+      if (patch.salesRepId && !rep) throw new Error("SALES_REP_NOT_FOUND");
+      return updateCustomerStore(id, { ...patch, salesRepId: rep?.id, assignedStaffId: rep?.adminId });
+    }
     return updateCustomerStore(id, patch);
   },
 
@@ -1284,4 +1345,41 @@ function authorizationInputsSave(id: string, input: CreateAdminOrderInput) {
   const all = { ...authorizationInputs(), [id]: input };
   if (typeof window === "undefined") memAuth.inputs = all;
   else localStorage.setItem(AUTH_INPUT_KEY, JSON.stringify(all));
+}
+
+// Área de vendas (mock): mesma regra do servidor.
+const SALES_TEAM_KEY = "ecommerce.mock.salesTeam";
+let memSalesTeam: SalesPerson[] = [];
+function listSalesTeam(): SalesPerson[] {
+  return typeof window === "undefined" ? memSalesTeam : readJson<SalesPerson[]>(SALES_TEAM_KEY, []);
+}
+function saveSalesTeam(list: SalesPerson[]) {
+  if (typeof window === "undefined") memSalesTeam = list;
+  else localStorage.setItem(SALES_TEAM_KEY, JSON.stringify(list));
+}
+function validateMockSalesPerson(role: SalesRole, input: Partial<SalesPersonInput>, all: SalesPerson[], selfId?: string) {
+  if (!input.name?.trim()) throw new Error("NAME_REQUIRED");
+  const parentRole = role === "vendedor" ? "supervisor" : role === "supervisor" ? "gerente" : null;
+  if (parentRole && !all.some((p) => p.id === input.parentId && p.role === parentRole)) throw new Error("PARENT_REQUIRED");
+  if (input.adminId && all.some((p) => p.adminId === input.adminId && p.id !== selfId)) throw new Error("LOGIN_IN_USE");
+  const erp = input.erpCode?.trim();
+  if (erp && all.some((p) => p.erpCode === erp && p.id !== selfId)) throw new Error("ERP_CODE_IN_USE");
+}
+/** Carteira pela Área de vendas: logins + vendedores abaixo de quem está logado (null = todos). */
+function mockPortfolio(admin: { id: string; role: string; isManager?: boolean }): { admins: string[]; reps: string[] } | null {
+  if (admin.role === "platformAdmin") return null;
+  const all = listSalesTeam();
+  const me = all.find((p) => p.adminId === admin.id);
+  if (!me) return admin.isManager ? null : { admins: [admin.id], reps: [] };
+  const below: SalesPerson[] = [me];
+  let level = [me.id];
+  for (let i = 0; i < 2; i++) {
+    const next = all.filter((p) => p.parentId && level.includes(p.parentId));
+    below.push(...next);
+    level = next.map((p) => p.id);
+  }
+  return {
+    admins: [admin.id, ...below.map((p) => p.adminId).filter((x): x is string => !!x)],
+    reps: below.filter((p) => p.role === "vendedor").map((p) => p.id),
+  };
 }

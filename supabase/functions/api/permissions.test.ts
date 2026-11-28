@@ -10,9 +10,11 @@ describe("expandLegacyPermissions", () => {
     expect(out).not.toContain("produtos.editar");
   });
   it("ignora chaves desconhecidas e não quebra com nomes de propriedade do JS", () => {
-    expect(expandLegacyPermissions(["nada", "constructor", "__proto__"])).toEqual([]);
-    expect(expandLegacyPermissions(null)).toEqual([]);
-    expect(expandLegacyPermissions(undefined)).toEqual([]);
+    // Sem perfil: só o acesso de entrada (painel, app) e "ver todos os clientes", como era antes dessas permissões.
+    const base = ["acesso.adm", "acesso.app", "clientes.todos"];
+    expect(expandLegacyPermissions(["nada", "constructor", "__proto__"])).toEqual(base);
+    expect(expandLegacyPermissions(null)).toEqual(base);
+    expect(expandLegacyPermissions(undefined)).toEqual(base);
   });
   it("não repete permissões", () => {
     const out = expandLegacyPermissions(["pedidos", "pedidos"]);
@@ -24,9 +26,10 @@ describe("effectivePermissions", () => {
   it("administrador da empresa tem tudo", () => {
     expect([...effectivePermissions({ role: "platformAdmin" })].sort()).toEqual([...PERMISSIONS].sort());
   });
-  it("equipe sem nada não tem nada", () => {
-    expect(effectivePermissions({ role: "staff" }).size).toBe(0);
-    expect(effectivePermissions({ role: "staff", permissions: [] }).size).toBe(0);
+  it("equipe sem nada só entra (painel/app), sem nenhuma ação", () => {
+    expect([...effectivePermissions({ role: "staff" })].sort()).toEqual(["acesso.adm", "acesso.app", "clientes.todos"]);
+    expect(effectivePermissions({ role: "staff", permissions: [] }).size).toBe(3);
+    expect(effectivePermissions({ role: "staff", profilePermissions: [] }).size).toBe(0);
   });
   it("sem perfil, usa a lista antiga por aba", () => {
     const p = effectivePermissions({ role: "staff", permissions: ["produtos", "atividades"] });

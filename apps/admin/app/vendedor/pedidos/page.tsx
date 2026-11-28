@@ -3,8 +3,8 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { OrderAuthorization, OrderStatus, SalesOrder } from "@ecommerce/types";
-import { formatItemQuantity, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import type { OrderAuthorization, SalesOrder } from "@ecommerce/types";
+import { formatItemQuantity, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
 import { useVendedorChrome } from "@/components/vendedor/VendedorShell";
@@ -26,16 +26,23 @@ const REFUSAL: Record<string, string> = {
 };
 
 // App do vendedor -> Pedidos: resumo do dia e os pedidos dos clientes da carteira (90 dias), com filtro por situação e
-// detalhe ao tocar. "+ Novo pedido" leva para a carteira (aba Clientes).
-type Filtro = "todos" | "andamento" | "entregues" | "cancelados";
+// detalhe ao tocar. Pedido novo começa pela ficha do cliente (aba Clientes).
+type Filtro = "todos" | "recebidos" | "separacao" | "entrega" | "entregues" | "bloqueados" | "cancelados";
 
-const ANDAMENTO: OrderStatus[] = ["PENDING", "AWAITING_PAYMENT", "PAID", "PREPARING", "OUT_FOR_DELIVERY"];
-const STATUS_TONE: Partial<Record<OrderStatus, string>> = {
-  DELIVERED: "bg-green-50 text-green-700",
-  CANCELLED: "bg-red-50 text-red-700",
-  REFUNDED: "bg-red-50 text-red-700",
-  OUT_FOR_DELIVERY: "bg-amber-50 text-amber-700",
-};
+// Situação do pedido na linguagem do vendedor. "Pago" não faz sentido para pedido digitado pelo vendedor (o status
+// interno PAID só quer dizer que a empresa recebeu e pode separar); bloqueio financeiro aparece por cima.
+type SellerStage = { key: Exclude<Filtro, "todos">; label: string; tone: string; step: number };
+function sellerStage(o: SalesOrder): SellerStage {
+  if (o.status === "CANCELLED") return { key: "cancelados", label: "Cancelado", tone: "bg-red-50 text-red-700", step: -1 };
+  if (o.status === "REFUNDED") return { key: "cancelados", label: "Devolvido", tone: "bg-red-50 text-red-700", step: -1 };
+  if (o.financialHold && o.financialStatus === "rejected") return { key: "bloqueados", label: "⚠ Bloqueado no financeiro", tone: "bg-red-600 text-white", step: 0 };
+  if (o.financialHold) return { key: "bloqueados", label: "Aguardando financeiro", tone: "bg-amber-100 text-amber-800", step: 0 };
+  if (o.status === "PREPARING") return { key: "separacao", label: "Em separação", tone: "bg-violet-50 text-violet-700", step: 1 };
+  if (o.status === "OUT_FOR_DELIVERY") return { key: "entrega", label: "Saiu para entrega", tone: "bg-amber-50 text-amber-700", step: 2 };
+  if (o.status === "DELIVERED") return { key: "entregues", label: "Entregue", tone: "bg-green-50 text-green-700", step: 3 };
+  return { key: "recebidos", label: "Recebido pela empresa", tone: "bg-sky-50 text-sky-700", step: 0 };
+}
+const STEPS = ["Recebido", "Em separação", "Saiu para entrega", "Entregue"];
 
 function sameDay(iso: string, d = new Date()) {
   const x = new Date(iso);
@@ -90,9 +97,7 @@ function PedidosInner() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (orders ?? []).filter((o) => {
-      if (filtro === "andamento" && !ANDAMENTO.includes(o.status)) return false;
-      if (filtro === "entregues" && o.status !== "DELIVERED") return false;
-      if (filtro === "cancelados" && valid(o)) return false;
+      if (filtro !== "todos" && sellerStage(o).key !== filtro) return false;
       if (!q) return true;
       return o.orderNumber.toLowerCase().includes(q) || (o.customerName ?? "").toLowerCase().includes(q);
     });
@@ -130,11 +135,16 @@ function PedidosInner() {
         {(
           [
             ["todos", "Todos"],
-            ["andamento", "Em andamento"],
+            ["recebidos", "Recebidos"],
+            ["separacao", "Em separação"],
+            ["entrega", "Saiu p/ entrega"],
             ["entregues", "Entregues"],
+            ["bloqueados", "Financeiro"],
             ["cancelados", "Cancelados"],
           ] as [Filtro, string][]
-        ).map(([id, label]) => (
+        )
+          .filter(([id]) => id === "todos" || id === filtro || (orders ?? []).some((o) => sellerStage(o).key === id))
+          .map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -250,35 +260,13 @@ function PedidosInner() {
                 </span>
                 <span className="text-right shrink-0">
                   <span className="block text-sm font-semibold text-slate-900">{money(o.total)}</span>
-                  <span
-                    className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${
-                      o.financialHold && o.financialStatus === "rejected"
-                        ? "bg-red-600 text-white"
-                        : o.financialHold
-                          ? "bg-amber-100 text-amber-800"
-                          : STATUS_TONE[o.status] ?? "bg-brand-50 text-brand-700"
-                    }`}
-                  >
-                    {o.financialHold && o.financialStatus === "rejected"
-                      ? "⚠ Bloqueado no financeiro"
-                      : o.financialHold
-                        ? "Aguardando financeiro"
-                        : ORDER_STATUS_LABEL[o.status]}
-                  </span>
+                  <span className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${sellerStage(o).tone}`}>{sellerStage(o).label}</span>
                 </span>
               </button>
             </li>
           ))}
         </ul>
       )}
-
-      <Link
-        href="/vendedor/clientes"
-        className="fixed right-4 z-30 bg-brand-600 text-white font-semibold rounded-full shadow-lg px-5 py-3"
-        style={{ bottom: "calc(var(--vnav-h, 0px) + 1rem)" }}
-      >
-        + Novo pedido
-      </Link>
 
       {openAuth && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end" onClick={() => setAuthId(null)}>
@@ -417,10 +405,29 @@ function PedidosInner() {
                 </p>
                 <h2 className="text-lg font-semibold text-slate-900 truncate">{open.customerName ?? "Cliente"}</h2>
               </div>
-              <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${STATUS_TONE[open.status] ?? "bg-brand-50 text-brand-700"}`}>
-                {ORDER_STATUS_LABEL[open.status]}
-              </span>
+              <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${sellerStage(open).tone}`}>{sellerStage(open).label}</span>
             </div>
+            {sellerStage(open).step >= 0 && (
+              <ol className="flex items-start mt-4" aria-label="Andamento do pedido">
+                {STEPS.map((label, i) => {
+                  const step = sellerStage(open).step;
+                  const done = i <= step;
+                  return (
+                    <li key={label} className="flex-1 flex flex-col items-center text-center relative">
+                      {i > 0 && <span className={`absolute top-2.5 right-1/2 w-full h-0.5 ${i <= step ? "bg-brand-600" : "bg-slate-200"}`} aria-hidden />}
+                      <span
+                        className={`relative z-10 w-5 h-5 rounded-full text-[10px] flex items-center justify-center ${
+                          done ? "bg-brand-600 text-white" : "bg-slate-200 text-slate-500"
+                        } ${i === step ? "ring-4 ring-brand-100" : ""}`}
+                      >
+                        {done ? "✓" : i + 1}
+                      </span>
+                      <span className={`text-[10px] mt-1 leading-tight ${i === step ? "text-slate-900 font-semibold" : "text-slate-500"}`}>{label}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
             {open.financialHold && (
               <div
                 className={`mt-3 rounded-lg p-3 text-sm ${open.financialStatus === "rejected" ? "bg-red-50 border border-red-300 text-red-800" : "bg-amber-50 border border-amber-200 text-amber-800"}`}

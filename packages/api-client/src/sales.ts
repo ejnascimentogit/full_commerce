@@ -201,7 +201,12 @@ export function salesOrderAlerts(input: SalesAlertInput): SalesAlert[] {
 }
 
 /** Carteira do vendedor (usado no modo mock; no real quem filtra é o servidor). null = vê todos. */
-export function customersInPortfolio<T extends Pick<Customer, "assignedStaffId">>(customers: T[], portfolio: string[] | null): T[] {
+/** Carteira: null = todos; lista = logins; { admins, reps } = logins + vendedores da Área de vendas. */
+export function customersInPortfolio<T extends Pick<Customer, "assignedStaffId" | "salesRepId">>(
+  customers: T[],
+  portfolio: string[] | { admins: string[]; reps: string[] } | null,
+): T[] {
   if (portfolio === null) return customers;
-  return customers.filter((c) => !!c.assignedStaffId && portfolio.includes(c.assignedStaffId));
+  const { admins, reps } = Array.isArray(portfolio) ? { admins: portfolio, reps: [] as string[] } : portfolio;
+  return customers.filter((c) => (!!c.salesRepId && reps.includes(c.salesRepId)) || (!!c.assignedStaffId && admins.includes(c.assignedStaffId)));
 }

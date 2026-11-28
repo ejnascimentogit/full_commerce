@@ -4,7 +4,9 @@ import { CollapsibleSection } from "./CollapsibleSection";
 import { PermissionToggle } from "./PermissionToggle";
 import { useEffect, useState } from "react";
 import { apiClient, ALL_PERMISSION_KEYS, PERMISSION_GROUPS, permissionLabel, setPermission } from "@ecommerce/api-client";
-import type { AccessProfile, AdminUser, PermissionKey, StaffSector } from "@ecommerce/types";
+import type { AccessProfile, AdminUser, PermissionKey, SalesPerson, StaffSector } from "@ecommerce/types";
+import { SALES_ROLE_LABEL, SalesLinkFields, draftFor, saveSalesLink, salesErrorText, type SalesLinkDraft } from "./SalesLinkEditor";
+import { salesCode, salesLabel } from "./SalesRepField";
 
 const ERROR_MESSAGE: Record<string, string> = {
   EMAIL_IN_USE: "Já existe uma conta com esse e-mail.",
@@ -35,10 +37,17 @@ export function TeamSection() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
+  const [salesTeam, setSalesTeam] = useState<SalesPerson[]>([]);
+  const [salesDraft, setSalesDraft] = useState<SalesLinkDraft>({ role: "", parentId: "", erpCode: "" });
+  const [salesEdit, setSalesEdit] = useState<{ memberId: string; draft: SalesLinkDraft } | null>(null);
 
   function refresh() {
     apiClient.getTeamMembers().then((list) => setMembers(list ?? []));
     apiClient.getStaffSectors().then((list) => setSectors(list ?? []));
+    apiClient
+      .getSalesTeam()
+      .then((list) => setSalesTeam(list ?? []))
+      .catch(() => setSalesTeam([]));
     apiClient
       .getAccessProfiles()
       .then((list) => setProfiles(list ?? []))
@@ -87,7 +96,15 @@ export function TeamSection() {
     }
     setSubmitting(true);
     try {
-      await apiClient.createTeamMember({ name, email, password, profileId, sectorId: sectorId || undefined, isSupervisor, isManager });
+      const created = await apiClient.createTeamMember({ name, email, password, profileId, sectorId: sectorId || undefined, isSupervisor, isManager });
+      if (salesDraft.role && created) {
+        try {
+          await saveSalesLink(created, salesTeam, salesDraft);
+        } catch (err) {
+          setError(`Login criado, mas as informações comerciais não foram salvas: ${salesErrorText(err)}`);
+        }
+      }
+      setSalesDraft({ role: "", parentId: "", erpCode: "" });
       setName("");
       setEmail("");
       setPassword("");
@@ -230,11 +247,11 @@ export function TeamSection() {
           <div className="flex gap-4">
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={isSupervisor} onChange={(e) => setIsSupervisor(e.target.checked)} />
-              É supervisor (vê todo o setor)
+              Responsável do setor (vê as Atividades do setor)
             </label>
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={isManager} onChange={(e) => setIsManager(e.target.checked)} />
-              É gerente (vê todos os setores)
+              Vê as Atividades de todos os setores
             </label>
           </div>
           <div>
@@ -276,6 +293,7 @@ export function TeamSection() {
             {suggestedProfile && !profileTouched && <p className="text-xs text-brand-700 mt-1">Sugerido pelo setor: {suggestedProfile.name}.</p>}
             <p className="text-xs text-slate-400 mt-1">Depois de criar, dá pra ajustar só essa pessoa (liberar ou bloquear algo) sem mexer no perfil.</p>
           </div>
+          <SalesLinkFields team={salesTeam} draft={salesDraft} onChange={setSalesDraft} />
           {error && <p className="text-xs text-red-600">{error}</p>}
           <button type="submit" disabled={submitting} className="bg-brand-600 text-white font-semibold rounded-md px-4 py-2 text-sm hover:bg-brand-700 disabled:opacity-50">
             {submitting ? "Criando..." : "Criar login"}
@@ -328,7 +346,7 @@ export function TeamSection() {
                     checked={member.isSupervisor ?? false}
                     onChange={() => run(() => apiClient.updateTeamMember(member.id, { isSupervisor: !(member.isSupervisor ?? false) }))}
                   />
-                  Supervisor
+                  Responsável do setor (Atividades)
                 </label>
                 <label className="flex items-center gap-1.5 text-xs text-slate-600">
                   <input
@@ -336,12 +354,61 @@ export function TeamSection() {
                     checked={member.isManager ?? false}
                     onChange={() => run(() => apiClient.updateTeamMember(member.id, { isManager: !(member.isManager ?? false) }))}
                   />
-                  Gerente
+                  Vê todas as Atividades
                 </label>
                 {member.sectorId && sectorById.get(member.sectorId)?.seesAll && (
                   <span className="text-[10px] bg-brand-50 text-brand-700 px-1.5 py-0.5 rounded-full">setor vê tudo</span>
                 )}
               </div>
+
+              {(() => {
+                const link = salesTeam.find((p) => p.adminId === member.id);
+                const parent = link?.parentId ? salesTeam.find((p) => p.id === link.parentId) : undefined;
+                const editingSales = salesEdit?.memberId === member.id;
+                return (
+                  <div className="mb-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {link ? (
+                        <span className="bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-full">
+                          {SALES_ROLE_LABEL[link.role]} {salesCode(link)}
+                          {link.erpCode ? ` · ERP ${link.erpCode}` : ""}
+                          {parent ? ` · ${parent.role === "supervisor" ? "Sup." : "Ger."} ${salesLabel(parent)}` : ""}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">Fora da área de vendas</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSalesEdit(editingSales ? null : { memberId: member.id, draft: draftFor(salesTeam, member.id) })}
+                        className="text-brand-700 underline"
+                      >
+                        {editingSales ? "Fechar" : "Informações comerciais"}
+                      </button>
+                    </div>
+                    {editingSales && salesEdit && (
+                      <div className="mt-2 space-y-2">
+                        <SalesLinkFields team={salesTeam} draft={salesEdit.draft} currentId={link?.id} onChange={(d) => setSalesEdit({ memberId: member.id, draft: d })} />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setError(null);
+                            try {
+                              await saveSalesLink(member, salesTeam, salesEdit.draft);
+                              setSalesEdit(null);
+                            } catch (err) {
+                              setError(salesErrorText(err));
+                            }
+                            refresh();
+                          }}
+                          className="bg-brand-600 text-white text-xs font-semibold rounded-md px-3 py-1.5"
+                        >
+                          Salvar informações comerciais
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="flex flex-wrap items-center gap-2">
                 <label className="text-xs font-medium text-slate-600">Perfil</label>

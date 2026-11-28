@@ -97,6 +97,8 @@ const EXPECTED: Record<string, string> = {
   "POST /admin/activities/photos": P("atividades.acessar"),
   // Equipe, setores e perfis de acesso: so o administrador da empresa.
   "POST /admin/team-members": "requirePlatformAdmin()",
+  "POST /admin/sales-team": "requirePlatformAdmin()",
+  "PATCH /admin/sales-team/:id": "requirePlatformAdmin()",
   "PATCH /admin/team-members/:id": "requirePlatformAdmin()",
   "POST /admin/staff-sectors": "requirePlatformAdmin()",
   "PATCH /admin/staff-sectors/:id": "requirePlatformAdmin()",
@@ -109,7 +111,7 @@ const EXPECTED: Record<string, string> = {
 };
 
 // Leituras que qualquer pessoa do admin precisa (listas usadas na tela de equipe e de atividades).
-const QUALQUER_ADMIN = ["GET /admin/team-members", "GET /admin/staff-sectors"];
+const QUALQUER_ADMIN = ["GET /admin/team-members", "GET /admin/staff-sectors", "GET /admin/sales-team"];
 
 describe("mapa de proteção das rotas do servidor", () => {
   const guards = parseGuards();
