@@ -42,7 +42,7 @@ export function ClientePicker({
     <div>
       {drafts.length > 0 && (
         <section className="mb-5">
-          <h2 className="text-sm font-semibold text-slate-700 mb-2">Rascunhos</h2>
+          <h2 className="text-sm font-semibold text-slate-700 mb-2">Pedidos em digitação</h2>
           <ul className="space-y-2">
             {drafts.map((d) => {
               const customer = byId.get(d.customerId);
@@ -57,6 +57,7 @@ export function ClientePicker({
                       <p className="text-xs text-red-700">Voltou da empresa: corrigir e transmitir</p>
                     )}
                     <p className="text-xs text-slate-500">
+                      {d.data.preNumber ? `Pré-pedido ${d.data.preNumber} · ` : ""}
                       {d.data.items.length} {d.data.items.length === 1 ? "item" : "itens"} · salvo em {shortDate(d.updatedAt)}
                     </p>
                   </div>

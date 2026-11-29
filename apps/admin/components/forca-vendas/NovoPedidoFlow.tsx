@@ -7,6 +7,7 @@ import type {
   DeliveryRegion,
   Order,
   OrderDraft,
+  OrderDraftData,
   SalesProduct,
   StoreSettings,
 } from "@ecommerce/types";
@@ -16,7 +17,8 @@ import { useAdminAuth } from "@/lib/admin-auth-context";
 import { money } from "@/lib/whatsapp";
 import { ClientePicker } from "@/components/forca-vendas/ClientePicker";
 import { FichaCliente } from "@/components/forca-vendas/FichaCliente";
-import { PedidoEditor } from "@/components/forca-vendas/PedidoEditor";
+import { nextPreNumber } from "@/lib/pre-number";
+import { newDraftId, PedidoEditor } from "@/components/forca-vendas/PedidoEditor";
 
 type Step =
   | { kind: "clientes" }
@@ -105,6 +107,33 @@ export function NovoPedidoFlow({
     onStepChange?.(step.kind);
   }, [step.kind, onStepChange]);
 
+  // Iniciar pedido: o pedido nasce como rascunho com pré-numeração e fica salvo; atualizar a página ou fechar o app
+  // reabre do mesmo ponto (o endereço da página guarda o rascunho aberto).
+  async function startOrder(customer: Customer, financeBlocked?: boolean) {
+    const id = newDraftId();
+    const data: OrderDraftData = { items: [], preNumber: user ? nextPreNumber(user.id) : undefined };
+    let draft: OrderDraft = { id, customerId: customer.id, data, updatedAt: new Date().toISOString() };
+    try {
+      const saved = await api.saveOrderDraft(id, { customerId: customer.id, data });
+      if (saved) draft = saved;
+    } catch {
+      // sem conseguir salvar agora: segue com o rascunho em memória; o salvamento automático tenta de novo
+    }
+    rememberDraft(draft);
+    setStep({ kind: "pedido", customer, draft, financeBlocked });
+  }
+
+  // Guarda no endereço onde o vendedor está (ficha do cliente ou pedido aberto): puxar pra atualizar não volta pro início.
+  useEffect(() => {
+    if (typeof window === "undefined" || loading) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("cliente");
+    url.searchParams.delete("rascunho");
+    if (step.kind === "ficha") url.searchParams.set("cliente", step.customer.id);
+    if (step.kind === "pedido" && step.draft) url.searchParams.set("rascunho", step.draft.id);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
+  }, [step, loading]);
+
   useEffect(() => {
     if (!initialDraftId || step.kind !== "clientes") return;
     const draft = drafts.find((d) => d.id === initialDraftId);
@@ -150,9 +179,7 @@ export function NovoPedidoFlow({
           settings={settings}
           regions={regions}
           onBack={() => setStep({ kind: "clientes" })}
-          onStart={(finance) =>
-            setStep({ kind: "pedido", customer: step.customer, financeBlocked: finance?.summary.blocked ?? step.customer.financeBlocked })
-          }
+          onStart={(finance) => startOrder(step.customer, finance?.summary.blocked ?? step.customer.financeBlocked)}
         />
       ) : step.kind === "pedido" && settings && user ? (
         <PedidoEditor
@@ -163,7 +190,12 @@ export function NovoPedidoFlow({
           products={products}
           draft={step.draft}
           financeBlocked={step.financeBlocked}
-          onBack={() => setStep({ kind: "ficha", customer: step.customer })}
+          onBack={(emptyDraftId) => {
+            // Voltou sem item nenhum: o pré-pedido vazio não fica na lista de rascunhos.
+            const empty = emptyDraftId && drafts.find((d) => d.id === emptyDraftId);
+            if (empty) deleteDraft(empty);
+            setStep({ kind: "ficha", customer: step.customer });
+          }}
           onDraftSaved={rememberDraft}
           onSent={(order) => {
             setDrafts((current) =>
