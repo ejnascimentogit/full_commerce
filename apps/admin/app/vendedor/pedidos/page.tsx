@@ -27,7 +27,7 @@ const REFUSAL: Record<string, string> = {
   CUSTOMER_BLOCKED: "cliente bloqueado por título vencido — contate o financeiro",
 };
 
-// App do vendedor -> Pedidos: resumo do dia e os pedidos dos clientes da carteira (90 dias), com filtro por situação e
+// App do vendedor -> Pedidos: barra de período (90 dias ou um mês, com o total) e os pedidos dos clientes da carteira (90 dias), com filtro por situação e
 // detalhe ao tocar. Pedido novo começa pela ficha do cliente (aba Clientes).
 type Filtro = "todos" | OrderStatus;
 
@@ -52,13 +52,20 @@ function sellerStage(o: SalesOrder): SellerStage {
   }
   return { key: o.status, label: ORDER_STATUS_LABEL[o.status], tone: TONE[o.status], step };
 }
+// Faixa lateral e avatar na cor do status (layout da família Full).
+const STRIPE: Record<OrderStatus, string> = {
+  BLOCKED: "#DC2626",
+  RELEASED: "#1F6FA8",
+  ASSEMBLED: "#6B46C1",
+  INVOICED: "#4D6B00",
+  OUT_FOR_DELIVERY: "#B4560F",
+  DELIVERED: "#067A45",
+  CANCELLED: "#94A3B8",
+};
+const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const monthKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
 const SHORT_REASON: Record<string, string> = { financeiro: "financeiro", pagamento: "pagamento", estoque: "estoque", cadastro: "cadastro" };
 const STEPS_STATUS: OrderStatus[] = ["RELEASED", "ASSEMBLED", "INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"];
-
-function sameDay(iso: string, d = new Date()) {
-  const x = new Date(iso);
-  return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth() && x.getDate() === d.getDate();
-}
 
 function PedidosInner() {
   const params = useSearchParams();
@@ -68,7 +75,9 @@ function PedidosInner() {
   const queue = offlineState?.queue ?? [];
   const [orders, setOrders] = useState<SalesOrder[] | null>(null);
   const [error, setError] = useState(false);
-  const [filtro, setFiltro] = useState<Filtro>("todos");
+  // ?filtro=atencao (vem do aviso da Início) abre já nos bloqueados.
+  const [filtro, setFiltro] = useState<Filtro>(params.get("filtro") === "atencao" ? "BLOCKED" : "todos");
+  const [period, setPeriod] = useState<string>("tudo");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(params.get("pedido"));
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -98,42 +107,48 @@ function PedidosInner() {
     (a) => a.status === "pending" || (a.status === "rejected" && Date.now() - new Date(a.decidedAt ?? a.createdAt).getTime() < 15 * 86_400_000),
   );
 
-  const valid = (o: SalesOrder) => o.status !== "CANCELLED";
-  const today = (orders ?? []).filter((o) => sameDay(o.createdAt) && valid(o));
-  const month = (orders ?? []).filter((o) => {
-    const d = new Date(o.createdAt);
-    const now = new Date();
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() && valid(o);
-  });
+  // Barra de período: padrão "90 dias" (tudo que o aparelho tem) ou um mês; o total é do período, sem os cancelados.
+  const months = useMemo(() => [...new Set((orders ?? []).map((o) => monthKey(o.createdAt)))].sort().reverse(), [orders]);
+  const inPeriod = useMemo(() => (orders ?? []).filter((o) => period === "tudo" || monthKey(o.createdAt) === period), [orders, period]);
+  const periodTotal = inPeriod.filter((o) => o.status !== "CANCELLED").reduce((s, o) => s + o.total, 0);
+  const countBy = useMemo(() => {
+    const m = new Map<Filtro, number>([["todos", inPeriod.length]]);
+    for (const o of inPeriod) m.set(sellerStage(o).key, (m.get(sellerStage(o).key) ?? 0) + 1);
+    return m;
+  }, [inPeriod]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (orders ?? []).filter((o) => {
+    return inPeriod.filter((o) => {
       if (filtro !== "todos" && sellerStage(o).key !== filtro) return false;
       if (!q) return true;
       return o.orderNumber.toLowerCase().includes(q) || (o.customerName ?? "").toLowerCase().includes(q);
     });
-  }, [orders, filtro, query]);
+  }, [inPeriod, filtro, query]);
 
   const open = (orders ?? []).find((o) => o.id === openId);
 
   return (
     <div>
-      <div className="grid grid-cols-2 gap-2 mb-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-3">
-          <p className="text-xs text-slate-500">Hoje</p>
-          <p className="text-lg font-bold text-slate-900">{money(today.reduce((s, o) => s + o.total, 0))}</p>
-          <p className="text-xs text-slate-500">
-            {today.length} {today.length === 1 ? "pedido" : "pedidos"}
-          </p>
+      <div className="flex items-center gap-2 mb-2">
+        <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 flex-1">
+          {["tudo", ...months].map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setPeriod(m)}
+              className={`shrink-0 text-xs font-medium rounded-full px-3 py-1.5 border ${
+                period === m ? "bg-[var(--full-navy)] text-white border-[var(--full-navy)]" : "bg-white text-slate-600 border-slate-300"
+              }`}
+            >
+              {m === "tudo" ? "90 dias" : `${MONTHS[Number(m.slice(5, 7)) - 1]}${m.slice(0, 4) !== String(new Date().getFullYear()) ? ` ${m.slice(0, 4)}` : ""}`}
+            </button>
+          ))}
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3">
-          <p className="text-xs text-slate-500">Este mês</p>
-          <p className="text-lg font-bold text-slate-900">{money(month.reduce((s, o) => s + o.total, 0))}</p>
-          <p className="text-xs text-slate-500">
-            {month.length} {month.length === 1 ? "pedido" : "pedidos"}
-          </p>
-        </div>
+        <p className="shrink-0 text-right leading-tight">
+          <span className="block text-sm font-extrabold text-slate-900 tabular-nums">{money(periodTotal)}</span>
+          <span className="block text-[10.5px] uppercase tracking-[.05em] text-slate-500">no período</span>
+        </p>
       </div>
 
       <input
@@ -156,17 +171,18 @@ function PedidosInner() {
             ["CANCELLED", "Cancelados"],
           ] as [Filtro, string][]
         )
-          .filter(([id]) => id === "todos" || id === filtro || (orders ?? []).some((o) => sellerStage(o).key === id))
+          .filter(([id]) => id === "todos" || id === filtro || (countBy.get(id) ?? 0) > 0)
           .map(([id, label]) => (
           <button
             key={id}
             type="button"
             onClick={() => setFiltro(id)}
             className={`shrink-0 text-xs font-medium rounded-full px-3 py-1.5 border ${
-              filtro === id ? "bg-brand-600 text-white border-brand-600" : "bg-white text-slate-600 border-slate-300"
+              filtro === id ? "bg-[var(--full-navy)] text-white border-[var(--full-navy)]" : "bg-white text-slate-600 border-slate-300"
             }`}
           >
-            {label}
+            {label}{" "}
+            <b className={filtro === id ? "text-[var(--full-green)]" : id === "BLOCKED" ? "text-red-600" : "text-[var(--full-ink)]"}>{countBy.get(id) ?? 0}</b>
           </button>
         ))}
       </div>
@@ -259,7 +275,9 @@ function PedidosInner() {
       ) : orders === null ? (
         <p className="text-sm text-slate-500">Carregando pedidos…</p>
       ) : filtered.length === 0 ? (
-        <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-lg p-4">Nenhum pedido aqui nos últimos 90 dias.</p>
+        <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-lg p-4">
+          {period === "tudo" ? "Nenhum pedido aqui nos últimos 90 dias." : "Nenhum pedido aqui neste mês."}
+        </p>
       ) : (
         <ul className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
           {filtered.map((o) => (
@@ -269,8 +287,19 @@ function PedidosInner() {
                 // Toca no pedido -> vai direto para a ficha do cliente (cadastro, plano, endereço, rota, financeiro,
                 // pedidos com a linha do tempo de cada um) e, se estiver tudo certo, Iniciar pedido.
                 onClick={() => router.push(`/vendedor/clientes?cliente=${o.customerId}`)}
-                className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-slate-50"
+                className="full-stripe w-full text-left px-4 py-3 flex items-center gap-3 active:bg-slate-50"
+                style={{ ["--e" as string]: STRIPE[o.status] }}
               >
+                {/* Ícone de pedido (prancheta) na cor do status — não um círculo com letra, que lembra moeda/financeiro. */}
+                <span
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{ color: STRIPE[o.status], background: `color-mix(in srgb, ${STRIPE[o.status]} 12%, transparent)` }}
+                  aria-hidden
+                >
+                  <svg viewBox="0 0 24 24" className="w-[18px] h-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1ZM8 6H6.5A1.5 1.5 0 0 0 5 7.5v12A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-12A1.5 1.5 0 0 0 17.5 6H16M9 11h6M9 15h4" />
+                  </svg>
+                </span>
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-medium text-slate-900 truncate">{o.customerName ?? "Cliente"}</span>
                   <span className="block text-xs text-slate-500">
@@ -278,8 +307,8 @@ function PedidosInner() {
                   </span>
                 </span>
                 <span className="text-right shrink-0">
-                  <span className="block text-sm font-semibold text-slate-900">{money(o.total)}</span>
-                  <span className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${sellerStage(o).tone}`}>{sellerStage(o).label}</span>
+                  <span className="block text-sm font-extrabold text-slate-900 tabular-nums">{money(o.total)}</span>
+                  <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full mt-0.5 ${sellerStage(o).tone}`}>{sellerStage(o).label}</span>
                 </span>
               </button>
             </li>

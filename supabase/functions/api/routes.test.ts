@@ -51,6 +51,7 @@ const EXPECTED: Record<string, string> = {
   "GET /admin/sales/customers/:id/orders": P("pedidos.criar"),
   "GET /admin/sales/products": P("pedidos.criar"),
   "GET /admin/sales/orders": P("pedidos.criar"),
+  "GET /admin/sales/goal": P("pedidos.criar"),
   "GET /admin/sales/sync": P("pedidos.criar"),
   "GET /admin/sales/customers/:id/finance": P("pedidos.criar"),
   "GET /admin/receivables": P("financeiro.ver"),
@@ -101,6 +102,7 @@ const EXPECTED: Record<string, string> = {
   "POST /admin/team-members": "requirePlatformAdmin()",
   "POST /admin/sales-team": "requirePlatformAdmin()",
   "PATCH /admin/sales-team/:id": "requirePlatformAdmin()",
+  "PUT /admin/sales-goals": "requirePlatformAdmin()",
   "PATCH /admin/team-members/:id": "requirePlatformAdmin()",
   "POST /admin/staff-sectors": "requirePlatformAdmin()",
   "PATCH /admin/staff-sectors/:id": "requirePlatformAdmin()",
@@ -113,7 +115,7 @@ const EXPECTED: Record<string, string> = {
 };
 
 // Leituras que qualquer pessoa do admin precisa (listas usadas na tela de equipe e de atividades).
-const QUALQUER_ADMIN = ["GET /admin/team-members", "GET /admin/staff-sectors", "GET /admin/sales-team"];
+const QUALQUER_ADMIN = ["GET /admin/team-members", "GET /admin/staff-sectors", "GET /admin/sales-team", "GET /admin/sales-goals"];
 
 describe("mapa de proteção das rotas do servidor", () => {
   const guards = parseGuards();

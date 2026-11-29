@@ -138,3 +138,28 @@ html.dark .viz-root {
   --series-1: #338ced;
   --viz-track: #1b2538;
 }
+
+/* App do vendedor no layout da família Full (v7, ver .claude/skills/layout-full). Só as cores e detalhes mudam: tamanhos e
+   espaçamentos continuam os do app. A empresa poderá trocar só --full-navy e --full-green. */
+.full-app {
+  --full-navy: #021f33;
+  --full-green: #00ff7a;
+  --full-ink: #067a45; /* verde legível sobre fundo claro */
+  --full-red-soft: #fca5a5;
+  --font-display: "Bricolage Grotesque", Inter, ui-sans-serif, system-ui, sans-serif;
+}
+html.dark .full-app {
+  --full-ink: #34d399;
+}
+.full-app .font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+.full-band {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.07), transparent), var(--full-navy);
+  color: #fff;
+}
+/* Linha com faixa lateral na cor do status (--e) */
+.full-stripe {
+  box-shadow: inset 4px 0 0 var(--e, #94a3b8);
+}

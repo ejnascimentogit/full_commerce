@@ -34,6 +34,7 @@ import type {
   OrderBlockReason,
   OrderAuthorization,
   SalesPerson,
+  SalesGoal,
   SalesPersonInput,
   SalesRole,
   FinancialHoldOrder,
@@ -662,6 +663,34 @@ export const mockApiClient: ApiClient = {
     return person;
   },
 
+  async getSalesGoals(month: string): Promise<SalesGoal[]> {
+    await delay();
+    return listSalesGoals().filter((g) => g.month === month);
+  },
+
+  async saveSalesGoals(month: string, goals: Array<Omit<SalesGoal, "month">>): Promise<SalesGoal[]> {
+    await delay(200);
+    if (mockCurrentAdmin().role !== "platformAdmin") throw new Error("FORBIDDEN");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("INVALID_MONTH");
+    const team = new Set(listSalesTeam().map((p) => p.id));
+    const clean = goals
+      .filter((g) => team.has(g.salesPersonId))
+      .map((g) => ({ salesPersonId: g.salesPersonId, month, targetValue: Math.max(0, Number(g.targetValue) || 0), targetPositivation: Math.max(0, Math.trunc(Number(g.targetPositivation) || 0)) }));
+    const others = listSalesGoals().filter((g) => g.month !== month || !clean.some((c) => c.salesPersonId === g.salesPersonId));
+    saveSalesGoalsStore([...others, ...clean]);
+    return listSalesGoals().filter((g) => g.month === month);
+  },
+
+  async getSalesGoal(): Promise<SalesGoal | null> {
+    await delay();
+    const admin = mockCurrentAdmin();
+    const me = listSalesTeam().find((p) => p.adminId === admin.id && p.active);
+    if (!me) return null;
+    const month = todayInSaoPaulo().slice(0, 7);
+    const goal = listSalesGoals().find((g) => g.salesPersonId === me.id && g.month === month);
+    return goal && (goal.targetValue > 0 || goal.targetPositivation > 0) ? goal : null;
+  },
+
   async updateSalesPerson(id: string, patch: Partial<SalesPersonInput>): Promise<SalesPerson> {
     await delay(200);
     const all = listSalesTeam();
@@ -869,11 +898,12 @@ export const mockApiClient: ApiClient = {
   },
 
   async getSalesSync(): Promise<SalesSnapshot> {
-    const [customers, products, orders, drafts] = await Promise.all([
+    const [customers, products, orders, drafts, goal] = await Promise.all([
       mockApiClient.getSalesCustomers(),
       mockApiClient.getSalesProducts(),
       mockApiClient.getSalesOrders(),
       mockApiClient.getOrderDrafts(),
+      mockApiClient.getSalesGoal(),
     ]);
     const finance: Record<string, CustomerFinance> = {};
     const customerOrders: Record<string, Order[]> = {};
@@ -881,7 +911,7 @@ export const mockApiClient: ApiClient = {
       finance[c.id] = await mockApiClient.getSalesCustomerFinance(c.id);
       customerOrders[c.id] = orders.filter((o) => o.customerId === c.id).slice(0, 10);
     }
-    return { syncedAt: new Date().toISOString(), customers, products, orders, drafts, finance, customerOrders };
+    return { syncedAt: new Date().toISOString(), customers, products, orders, drafts, finance, customerOrders, goal };
   },
 
   async getSalesCustomerFinance(customerId: string): Promise<CustomerFinance> {
@@ -1403,6 +1433,16 @@ function listSalesTeam(): SalesPerson[] {
 function saveSalesTeam(list: SalesPerson[]) {
   if (typeof window === "undefined") memSalesTeam = list;
   else localStorage.setItem(SALES_TEAM_KEY, JSON.stringify(list));
+}
+// Metas do mês por vendedor (mock): uma linha por pessoa e mês; 0 = sem meta.
+const SALES_GOALS_KEY = "ecommerce.mock.salesGoals";
+let memSalesGoals: SalesGoal[] = [];
+function listSalesGoals(): SalesGoal[] {
+  return typeof window === "undefined" ? memSalesGoals : readJson<SalesGoal[]>(SALES_GOALS_KEY, []);
+}
+function saveSalesGoalsStore(list: SalesGoal[]) {
+  if (typeof window === "undefined") memSalesGoals = list;
+  else localStorage.setItem(SALES_GOALS_KEY, JSON.stringify(list));
 }
 function validateMockSalesPerson(role: SalesRole, input: Partial<SalesPersonInput>, all: SalesPerson[], selfId?: string) {
   if (!input.name?.trim()) throw new Error("NAME_REQUIRED");

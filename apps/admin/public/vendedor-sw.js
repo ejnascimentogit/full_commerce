@@ -5,9 +5,9 @@
 // - Telas (/vendedor/...): tenta a rede primeiro (sempre a versão mais nova); sem rede, abre a última guardada.
 // - Arquivos /_next/static/: têm hash no nome (nunca mudam), então vêm do cache se já tiver.
 // - Chamadas à API (outro domínio) e o resto: passam direto, sem cache.
-const CACHE = "vendedor-v1";
-const PAGES = ["/vendedor/pedidos", "/vendedor/clientes", "/vendedor/produtos", "/vendedor/entrar"];
-const FALLBACK_PAGE = "/vendedor/pedidos";
+const CACHE = "vendedor-v2";
+const PAGES = ["/vendedor/inicio", "/vendedor/pedidos", "/vendedor/mais", "/vendedor/clientes", "/vendedor/produtos", "/vendedor/entrar"];
+const FALLBACK_PAGE = "/vendedor/inicio";
 const EXTRA = ["/vendedor/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png"];
 
 function assetsIn(html) {

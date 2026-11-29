@@ -3,9 +3,10 @@
 import { useState } from "react";
 import type { OfflineSales, OfflineState } from "@ecommerce/api-client";
 
-// Faixa do botão Sincronizar: envia o que está no aparelho (pedidos e rascunhos) e baixa tudo da carteira — clientes,
-// produtos (preço, embalagem, estoque), financeiro e histórico de cada cliente, pedidos. Mostra quando foi a última vez.
-function when(iso?: string): string {
+// Sincronizar (agora no topo do app, padrão Full): envia o que está no aparelho (pedidos e rascunhos) e baixa tudo da
+// carteira — clientes, produtos (preço, embalagem, estoque), financeiro, histórico de cada cliente, pedidos e a meta.
+// O topo mostra quando foi a última vez; o botão ⟳ roda e a mensagem do resultado aparece logo abaixo.
+export function syncWhen(iso?: string): string {
   if (!iso) return "nunca";
   const d = new Date(iso);
   const today = new Date();
@@ -14,7 +15,7 @@ function when(iso?: string): string {
   return sameDay ? `hoje às ${time}` : `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${time}`;
 }
 
-export function SyncBar({ offline, state, onSynced }: { offline: OfflineSales; state: OfflineState | null; onSynced: () => void }) {
+export function useSync(offline: OfflineSales, state: OfflineState | null, onSynced: () => void) {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const busy = !!state && (state.syncing || state.downloading);
   const never = !state?.lastFullSyncAt;
@@ -37,30 +38,33 @@ export function SyncBar({ offline, state, onSynced }: { offline: OfflineSales; s
     }
   }
 
+  const label = busy
+    ? state?.syncing
+      ? "Enviando pedidos…"
+      : "Baixando dados para o aparelho…"
+    : never
+      ? "Sincronize antes de sair para a rota"
+      : `Sincronizado ${syncWhen(state?.lastFullSyncAt)}`;
+
+  return { run, busy, never, label, message, clearMessage: () => setMessage(null) };
+}
+
+/** Botão ⟳ do topo. */
+export function SyncButton({ busy, onClick, highlight }: { busy: boolean; onClick: () => void; highlight?: boolean }) {
   return (
-    <div className={`rounded-lg border px-3 py-2.5 mb-3 ${never ? "bg-amber-50 border-amber-200" : "bg-white border-slate-200"}`}>
-      <div className="flex items-center gap-3">
-        <div className="flex-1 min-w-0 text-xs">
-          <p className="font-semibold text-slate-800">
-            {busy ? (state?.syncing ? "Enviando pedidos…" : "Baixando dados para o aparelho…") : `Última sincronização: ${when(state?.lastFullSyncAt)}`}
-          </p>
-          <p className="text-slate-500">
-            {never ? "Sincronize com internet antes de sair para a rota." : "Clientes, produtos, preços, estoque e financeiro guardados no celular."}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={run}
-          disabled={busy}
-          className="shrink-0 inline-flex items-center gap-1.5 bg-brand-600 text-white text-xs font-semibold rounded-md px-3 py-2 disabled:opacity-60"
-        >
-          <svg viewBox="0 0 24 24" className={`w-4 h-4 ${busy ? "animate-spin" : ""}`} fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
-            <path d="M4 4v5h5M20 20v-5h-5M5.1 15a7 7 0 0 0 12.9 1.9M18.9 9A7 7 0 0 0 6 7.1" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          {busy ? "Sincronizando" : "Sincronizar"}
-        </button>
-      </div>
-      {message && <p className={`text-xs mt-1.5 ${message.ok ? "text-green-700" : "text-red-700"}`}>{message.text}</p>}
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-label={busy ? "Sincronizando" : "Sincronizar"}
+      title="Sincronizar"
+      className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center disabled:opacity-70 ${
+        highlight ? "bg-[var(--full-green)] text-[var(--full-navy)]" : "bg-white/10 text-white"
+      }`}
+    >
+      <svg viewBox="0 0 24 24" className={`w-5 h-5 ${busy ? "animate-spin" : ""}`} fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+        <path d="M4 4v5h5M20 20v-5h-5M5.1 15a7 7 0 0 0 12.9 1.9M18.9 9A7 7 0 0 0 6 7.1" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
   );
 }
