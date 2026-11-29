@@ -10,6 +10,7 @@ import type {
   OrderAuthorization,
   SalesPerson,
   SalesPersonInput,
+  SalesGoal,
   SalesRole,
   FinancialHoldOrder,
   OrderDraftData,
@@ -345,6 +346,10 @@ function createRestApiClient(baseUrl: string): ApiClient {
       request<SalesPerson>("/api/admin/sales-team", { method: "POST", body: JSON.stringify({ ...input, role }), tokenKey: ADMIN_TOKEN_KEY }),
     updateSalesPerson: (id: string, patch: Partial<SalesPersonInput>) =>
       request<SalesPerson>(`/api/admin/sales-team/${id}`, { method: "PATCH", body: JSON.stringify(patch), tokenKey: ADMIN_TOKEN_KEY }),
+    getSalesGoals: (month: string) => request<SalesGoal[]>(`/api/admin/sales-goals?month=${encodeURIComponent(month)}`, { tokenKey: ADMIN_TOKEN_KEY }),
+    saveSalesGoals: (month: string, goals: Array<Omit<SalesGoal, "month">>) =>
+      request<SalesGoal[]>("/api/admin/sales-goals", { method: "PUT", body: JSON.stringify({ month, goals }), tokenKey: ADMIN_TOKEN_KEY }),
+    getSalesGoal: () => request<SalesGoal | null>("/api/admin/sales/goal", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesAuthorizations: () => request<OrderAuthorization[]>("/api/admin/sales/authorizations", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomerOrders: (customerId: string) =>
       request<Order[]>(`/api/admin/sales/customers/${customerId}/orders`, { tokenKey: ADMIN_TOKEN_KEY }),

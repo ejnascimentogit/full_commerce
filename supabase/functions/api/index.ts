@@ -581,7 +581,15 @@ function mapSettings(s: Record<string, unknown>) {
     atividadeAutoDiasSemana: s.atividade_auto_dias_semana ?? [1, 2, 3, 4, 5, 6, 7],
     atividadeAutoModoAtribuicao: s.atividade_auto_modo_atribuicao ?? "round_robin_todos",
     atividadeAutoSubconjuntoIds: s.atividade_auto_subconjunto_ids ?? undefined,
+    sellerApp: sellerAppOf(s.seller_app),
   };
+}
+
+// App do vendedor: chaves que nascem desligadas (meta, comissão, conta corrente, mensagens). Ver SellerAppFeatures.
+const SELLER_APP_KEYS = ["goals", "commission", "currentAccount", "messages"] as const;
+function sellerAppOf(raw: unknown) {
+  const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return Object.fromEntries(SELLER_APP_KEYS.map((k) => [k, src[k] === true]));
 }
 
 function mapOrder(o: Record<string, unknown>, items: Record<string, unknown>[], adjustments: Record<string, unknown>[] = []) {
@@ -3248,13 +3256,14 @@ app.get("/admin/financial-holds", async (c) => {
 // banco do aparelho (IndexedDB) e usa quando estiver sem sinal.
 app.get("/admin/sales/sync", async (c) => {
   const admin = await requirePerm(c, "pedidos.criar");
-  const [customers, products, orders, { data: drafts }, { data: settingsRow }, authorizations] = await Promise.all([
+  const [customers, products, orders, { data: drafts }, { data: settingsRow }, authorizations, goal] = await Promise.all([
     salesCustomersData(admin),
     salesProductsData(admin),
     salesOrdersData(admin, { days: 180, limit: 1000 }),
     eco().from("order_drafts").select("*").eq("company_id", admin.company_id).eq("admin_id", admin.id).order("updated_at", { ascending: false }),
     eco().from("store_settings").select("allow_blocked_customer_orders").eq("company_id", admin.company_id).single(),
     sellerAuthorizations(admin),
+    sellerGoal(admin),
   ]);
   const ids = customers.map((cust) => cust.id as string);
 
@@ -3294,6 +3303,7 @@ app.get("/admin/sales/sync", async (c) => {
     authorizations,
     finance,
     customerOrders,
+    goal,
   });
 });
 
@@ -3460,6 +3470,14 @@ app.patch("/settings", async (c) => {
   }
   if ("atividadeAutoModoAtribuicao" in patch) row.atividade_auto_modo_atribuicao = patch.atividadeAutoModoAtribuicao;
   if ("atividadeAutoSubconjuntoIds" in patch) row.atividade_auto_subconjunto_ids = patch.atividadeAutoSubconjuntoIds;
+  if ("sellerApp" in patch) {
+    const next = patch.sellerApp;
+    if (!next || typeof next !== "object" || Object.entries(next).some(([k, v]) => !(SELLER_APP_KEYS as readonly string[]).includes(k) || typeof v !== "boolean")) {
+      throw new ApiError(422, "INVALID_INPUT", "Chaves do app de vendas inválidas.");
+    }
+    const { data: current } = await eco().from("store_settings").select("seller_app").eq("company_id", admin.company_id).single();
+    row.seller_app = { ...sellerAppOf(current?.seller_app), ...next };
+  }
   row.updated_at = new Date().toISOString();
   const { data, error } = await eco().from("store_settings").update(row).eq("company_id", admin.company_id).select("*").single();
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
@@ -4034,6 +4052,90 @@ async function validateSalesPerson(companyId: string, role: string, input: Row, 
   if ("active" in input) row.active = input.active !== false;
   return row;
 }
+
+// ---------- Metas do mês (Área de vendas -> Metas) ----------
+// Uma linha por pessoa e mês; 0 = sem meta. Nasce tudo zerado até o ADM cadastrar.
+
+function mapSalesGoal(g: Row) {
+  return {
+    salesPersonId: g.sales_person_id,
+    month: String(g.month).slice(0, 7),
+    targetValue: Number(g.target_value),
+    targetPositivation: Number(g.target_positivation),
+  };
+}
+
+function goalMonth(raw: unknown): string {
+  const month = String(raw ?? "");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new ApiError(422, "INVALID_MONTH", "Mês inválido (use AAAA-MM).");
+  return month;
+}
+
+/** Meta do mês atual (fuso de São Paulo) de quem está logado, pelo cadastro da Área de vendas vinculado ao login. */
+async function sellerGoal(admin: Row) {
+  const { data: me } = await eco()
+    .from("sales_people")
+    .select("id")
+    .eq("company_id", admin.company_id)
+    .eq("admin_id", admin.id)
+    .eq("active", true)
+    .maybeSingle();
+  if (!me) return null;
+  const month = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
+  const { data: goal } = await eco().from("sales_goals").select("*").eq("sales_person_id", me.id).eq("month", `${month}-01`).maybeSingle();
+  if (!goal || (Number(goal.target_value) <= 0 && Number(goal.target_positivation) <= 0)) return null;
+  return mapSalesGoal(goal);
+}
+
+app.get("/admin/sales-goals", async (c) => {
+  const admin = await requireAdmin(c);
+  const month = goalMonth(c.req.query("month"));
+  const { data, error } = await eco().from("sales_goals").select("*").eq("company_id", admin.company_id).eq("month", `${month}-01`);
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json((data ?? []).map(mapSalesGoal));
+});
+
+app.put("/admin/sales-goals", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const input = await c.req.json();
+  const month = goalMonth(input.month);
+  const goals = Array.isArray(input.goals) ? input.goals : [];
+  if (goals.length > 1000) throw new ApiError(422, "INVALID_INPUT", "Metas demais de uma vez.");
+  const ids = [...new Set(goals.map((g: Row) => String(g.salesPersonId ?? "")))];
+  const { data: people } = ids.length
+    ? await eco().from("sales_people").select("id").eq("company_id", admin.company_id).in("id", ids)
+    : { data: [] as Row[] };
+  const valid = new Set((people ?? []).map((p) => p.id as string));
+  const rows = goals
+    .filter((g: Row) => valid.has(String(g.salesPersonId)))
+    .map((g: Row) => {
+      const value = Number(g.targetValue);
+      const positivation = Number(g.targetPositivation);
+      if (!Number.isFinite(value) || value < 0 || value > 1e10 || !Number.isFinite(positivation) || positivation < 0 || positivation > 1e6) {
+        throw new ApiError(422, "INVALID_INPUT", "Meta inválida.");
+      }
+      return {
+        company_id: admin.company_id,
+        sales_person_id: g.salesPersonId,
+        month: `${month}-01`,
+        target_value: Math.round(value * 100) / 100,
+        target_positivation: Math.trunc(positivation),
+        updated_at: new Date().toISOString(),
+      };
+    });
+  if (rows.length) {
+    const { error } = await eco().from("sales_goals").upsert(rows, { onConflict: "sales_person_id,month" });
+    if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  }
+  const { data, error } = await eco().from("sales_goals").select("*").eq("company_id", admin.company_id).eq("month", `${month}-01`);
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json((data ?? []).map(mapSalesGoal));
+});
+
+app.get("/admin/sales/goal", async (c) => {
+  const admin = await requirePerm(c, "pedidos.criar");
+  return c.json(await sellerGoal(admin));
+});
 
 app.get("/admin/sales-team", async (c) => {
   const admin = await requireAdmin(c);

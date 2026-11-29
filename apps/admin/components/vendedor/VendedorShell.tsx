@@ -10,16 +10,23 @@ import { indexedDbStore } from "@/lib/idb-store";
 import { SalesApiProvider } from "@/components/forca-vendas/sales-api-context";
 import { InstallBanner } from "./InstallBanner";
 import { OfflineBar } from "./OfflineBar";
-import { SyncBar } from "./SyncBar";
+import { SyncButton, useSync } from "./SyncBar";
 
-// Moldura do app do vendedor: cabeçalho curto, conteúdo e barra de abas fixa embaixo (Pedidos · Clientes · Produtos).
-// A altura da barra vai na variável --vnav-h, que as barras de ação "grudadas" do Novo pedido usam pra não ficar
-// escondidas atrás dela. Durante a ficha e o pedido a barra de abas some (tela cheia, como no maxPedido).
+// Moldura do app do vendedor no layout da família Full: topo navy (saudação/loja, última sincronização e ⟳), conteúdo e
+// barra de abas fixa embaixo (Início · Clientes · Pedidos · Mais). A Início coloca a faixa de resumo dentro do topo
+// (setBand). A altura da barra vai na variável --vnav-h, que as barras de ação "grudadas" do Novo pedido usam pra não
+// ficar escondidas atrás dela. Durante a ficha e o pedido a barra de abas some (tela cheia, como no maxPedido).
 
 const NAV_HEIGHT = "calc(4rem + env(safe-area-inset-bottom))";
 
-const ChromeContext = createContext<{ setHideNav: (hide: boolean) => void; offline: OfflineSales | null; offlineState: OfflineState | null }>({
+const ChromeContext = createContext<{
+  setHideNav: (hide: boolean) => void;
+  setBand: (band: React.ReactNode) => void;
+  offline: OfflineSales | null;
+  offlineState: OfflineState | null;
+}>({
   setHideNav: () => {},
+  setBand: () => {},
   offline: null,
   offlineState: null,
 });
@@ -27,21 +34,37 @@ export const useVendedorChrome = () => useContext(ChromeContext);
 
 const TABS = [
   {
-    href: "/vendedor/pedidos",
-    label: "Pedidos",
-    icon: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 9 2 2 4-4",
+    href: "/vendedor/inicio",
+    label: "Início",
+    icon: "M3 11.5 12 4l9 7.5M5 10v10h5v-6h4v6h5V10",
+    match: (p: string) => p === "/vendedor/inicio",
   },
   {
     href: "/vendedor/clientes",
     label: "Clientes",
     icon: "M17 20h5v-2a3 3 0 0 0-5.36-1.86M17 20H7m10 0v-2c0-.66-.13-1.28-.36-1.86M7 20H2v-2a3 3 0 0 1 5.36-1.86M7 20v-2c0-.66.13-1.28.36-1.86m0 0a5 5 0 0 1 9.28 0M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+    match: (p: string) => p.startsWith("/vendedor/clientes"),
   },
   {
-    href: "/vendedor/produtos",
-    label: "Produtos",
-    icon: "M20 7l-8-4-8 4m16 0-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4",
+    href: "/vendedor/pedidos",
+    label: "Pedidos",
+    icon: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 9 2 2 4-4",
+    match: (p: string) => p.startsWith("/vendedor/pedidos"),
+  },
+  {
+    href: "/vendedor/mais",
+    label: "Mais",
+    icon: "M4 6h16M4 12h16M4 18h16",
+    match: (p: string) => p.startsWith("/vendedor/mais") || p.startsWith("/vendedor/produtos"),
   },
 ];
+
+const TITLES: Record<string, string> = {
+  "/vendedor/clientes": "Clientes",
+  "/vendedor/pedidos": "Pedidos",
+  "/vendedor/produtos": "Produtos",
+  "/vendedor/mais": "Mais",
+};
 
 export function VendedorShell({ children }: { children: React.ReactNode }) {
   const { user, loading, logout } = useAdminAuth();
@@ -49,6 +72,7 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [hideNav, setHideNav] = useState(false);
+  const [band, setBand] = useState<React.ReactNode>(null);
   // Sobe a cada Sincronizar feito pelo botão: as telas abertas recarregam com os dados novos.
   const [dataVersion, setDataVersion] = useState(0);
   const isLogin = pathname === "/vendedor/entrar";
@@ -95,26 +119,26 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
   }
 
   const showNav = !hideNav;
+  const isHome = pathname === "/vendedor/inicio";
+  const title = isHome ? `Olá, ${user.name.trim().split(/\s+/)[0] || "vendedor"}` : TITLES[pathname] ?? brand?.storeName ?? "Vendas";
   return (
-    <ChromeContext.Provider value={{ setHideNav, offline, offlineState }}>
+    <ChromeContext.Provider value={{ setHideNav, setBand, offline, offlineState }}>
       <SalesApiProvider value={offline.api}>
-      <div className="min-h-screen bg-slate-50" style={{ ["--vnav-h" as string]: showNav ? NAV_HEIGHT : "0px" }}>
-        <header className="bg-slate-900 text-white px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center gap-3">
-          <div className="flex-1 min-w-0">
-            <p className="text-base font-bold truncate">{brand?.storeName ?? "Vendas"}</p>
-            <p className="text-xs text-slate-300 truncate">{user.name}</p>
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              await logout();
-              router.replace("/vendedor/entrar");
-            }}
-            className="text-xs text-slate-300 border border-slate-600 rounded-md px-2.5 py-1.5"
-          >
-            Sair
-          </button>
-        </header>
+      <div className="full-app min-h-screen bg-slate-50" style={{ ["--vnav-h" as string]: showNav ? NAV_HEIGHT : "0px" }}>
+        <VendedorHeader
+          title={title}
+          storeName={isHome ? brand?.storeName : undefined}
+          offline={offline}
+          offlineState={offlineState}
+          showSync={!hideNav}
+          onSynced={() => setDataVersion((v) => v + 1)}
+          onLogout={async () => {
+            await logout();
+            router.replace("/vendedor/entrar");
+          }}
+        >
+          {isHome && !hideNav ? band : null}
+        </VendedorHeader>
 
         <main className="px-4 md:px-8 pt-4" style={{ paddingBottom: showNav ? `calc(${NAV_HEIGHT} + 1rem)` : "1rem" }}>
           {!userCan(user, "pedidos.criar") ? (
@@ -124,7 +148,6 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
             </p>
           ) : (
             <>
-              {!hideNav && <SyncBar offline={offline} state={offlineState} onSynced={() => setDataVersion((v) => v + 1)} />}
               <OfflineBar offline={offline} state={offlineState} />
               <InstallBanner />
               <div key={dataVersion}>{children}</div>
@@ -134,21 +157,31 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
 
         {showNav && (
           <nav
-            className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-3"
+            className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-4"
             style={{ height: NAV_HEIGHT, paddingBottom: "env(safe-area-inset-bottom)" }}
           >
             {TABS.map((tab) => {
-              const active = pathname === tab.href || pathname.startsWith(tab.href + "/");
+              const active = tab.match(pathname);
               return (
                 <Link
                   key={tab.href}
                   href={tab.href}
-                  className={`flex flex-col items-center justify-center gap-0.5 text-xs font-medium ${active ? "text-brand-700" : "text-slate-500"}`}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex flex-col items-center justify-center gap-0.5 text-xs ${active ? "text-slate-900 font-bold" : "text-slate-500 font-medium"}`}
                 >
-                  <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`w-6 h-6 ${active ? "text-[var(--full-ink)]" : ""}`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={active ? 2.2 : 1.7}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
                     <path d={tab.icon} />
                   </svg>
-                  {tab.label}
+                  <span className={active ? "border-b-[3px] border-[var(--full-green)] leading-4" : "leading-4 border-b-[3px] border-transparent"}>{tab.label}</span>
                 </Link>
               );
             })}
@@ -157,5 +190,55 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
       </div>
       </SalesApiProvider>
     </ChromeContext.Provider>
+  );
+}
+
+// Topo navy: título (saudação na Início), última sincronização e ⟳, Sair. Na Início recebe a faixa de resumo (children).
+function VendedorHeader({
+  title,
+  storeName,
+  offline,
+  offlineState,
+  showSync,
+  onSynced,
+  onLogout,
+  children,
+}: {
+  title: string;
+  storeName?: string;
+  offline: OfflineSales;
+  offlineState: OfflineState | null;
+  showSync: boolean;
+  onSynced: () => void;
+  onLogout: () => void;
+  children?: React.ReactNode;
+}) {
+  const sync = useSync(offline, offlineState, onSynced);
+  return (
+    <header className="full-band px-4 md:px-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+      <div className="flex items-center gap-3">
+        <div className="flex-1 min-w-0">
+          <p className="font-display text-lg font-extrabold leading-tight truncate">{title}</p>
+          <p className={`text-xs truncate ${sync.never && !sync.busy ? "text-amber-300 font-semibold" : "text-white/70"}`}>
+            {showSync ? sync.label : storeName}
+            {showSync && storeName ? ` · ${storeName}` : ""}
+          </p>
+        </div>
+        {showSync && <SyncButton busy={sync.busy} onClick={sync.run} highlight={sync.never} />}
+        <button type="button" onClick={onLogout} className="shrink-0 text-xs text-white/70 border border-white/20 rounded-md px-2.5 py-1.5">
+          Sair
+        </button>
+      </div>
+      {sync.message && (
+        <button
+          type="button"
+          onClick={sync.clearMessage}
+          className={`mt-2 w-full text-left text-xs rounded-md px-2.5 py-1.5 ${sync.message.ok ? "bg-white/10 text-[var(--full-green)]" : "bg-red-500/20 text-red-200"}`}
+        >
+          {sync.message.text}
+        </button>
+      )}
+      {children}
+    </header>
   );
 }

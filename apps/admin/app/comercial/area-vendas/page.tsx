@@ -5,6 +5,7 @@ import type { AdminUser, SalesPerson, SalesRole } from "@ecommerce/types";
 import { apiClient } from "@ecommerce/api-client";
 import { AdminShell } from "@/components/AdminShell";
 import { salesCode, salesLabel } from "@/components/SalesRepField";
+import { MetasTab } from "@/components/MetasTab";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 
 // Comercial -> Área de vendas: gerente -> supervisor -> vendedor. Cada cargo tem o próprio código sequencial, gerado
@@ -30,7 +31,7 @@ type Form = { id?: string; role: SalesRole; name: string; parentId: string; admi
 export default function AreaVendasPage() {
   const { user } = useAdminAuth();
   const canEdit = user?.role === "platformAdmin";
-  const [tab, setTab] = useState<SalesRole>("vendedor");
+  const [tab, setTab] = useState<SalesRole | "metas">("vendedor");
   const [team, setTeam] = useState<SalesPerson[] | null>(null);
   const [logins, setLogins] = useState<AdminUser[]>([]);
   const [form, setForm] = useState<Form | null>(null);
@@ -46,7 +47,7 @@ export default function AreaVendasPage() {
   }, []);
 
   const byId = useMemo(() => new Map((team ?? []).map((p) => [p.id, p])), [team]);
-  const meta = ROLES.find((r) => r.role === tab)!;
+  const meta = ROLES.find((r) => r.role === tab) ?? ROLES[0];
   const list = (team ?? []).filter((p) => p.role === tab).sort((a, b) => a.code - b.code);
   const loginName = (id?: string) => (id ? logins.find((l) => l.id === id)?.name ?? (id === user?.id ? user?.name : "Login") : "");
 
@@ -55,7 +56,7 @@ export default function AreaVendasPage() {
     setForm(
       p
         ? { id: p.id, role: p.role, name: p.name, parentId: p.parentId ?? "", adminId: p.adminId ?? "", erpCode: p.erpCode ?? "", active: p.active }
-        : { role: tab, name: "", parentId: "", adminId: "", erpCode: "", active: true },
+        : { role: meta.role, name: "", parentId: "", adminId: "", erpCode: "", active: true },
     );
   }
 
@@ -86,7 +87,7 @@ export default function AreaVendasPage() {
     <AdminShell>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-slate-900">Área de vendas</h1>
-        {canEdit && (
+        {canEdit && tab !== "metas" && (
           <button type="button" onClick={() => openForm()} className="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-md">
             + Novo {meta.label.toLowerCase()}
           </button>
@@ -113,9 +114,20 @@ export default function AreaVendasPage() {
             </button>
           );
         })}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "metas"}
+          onClick={() => setTab("metas")}
+          className={`px-4 py-2 text-sm border-b-2 -mb-px ${tab === "metas" ? "border-brand-600 text-brand-700 font-medium" : "border-transparent text-slate-500"}`}
+        >
+          Metas
+        </button>
       </div>
 
-      {team === null ? (
+      {tab === "metas" ? (
+        team === null ? <p className="text-sm text-slate-500">Carregando…</p> : <MetasTab team={team} canEdit={canEdit} />
+      ) : team === null ? (
         <p className="text-sm text-slate-500">Carregando…</p>
       ) : list.length === 0 ? (
         <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-lg p-4">

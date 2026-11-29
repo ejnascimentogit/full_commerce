@@ -514,6 +514,8 @@ export interface SalesSnapshot {
   finance: Record<string, CustomerFinance>;
   /** Últimos pedidos de cada cliente (aba Histórico da ficha), por id do cliente. */
   customerOrders: Record<string, Order[]>;
+  /** Meta do mês de quem está logado (null = sem cadastro na Área de vendas ou sem meta). */
+  goal?: SalesGoal | null;
 }
 
 /** Aba Financeiro da ficha do cliente (Novo pedido / app do vendedor). */
@@ -841,6 +843,32 @@ export interface StoreSettings {
   atividadeAutoModoAtribuicao: "manual" | "vendedor_vinculado" | "round_robin_todos" | "round_robin_subconjunto";
   /** Lista de AdminUser.id elegiveis pro rodizio quando o modo e "round_robin_subconjunto". Ignorado nos outros modos. */
   atividadeAutoSubconjuntoIds?: string[];
+
+  /** App do vendedor: recursos que nascem desligados e cada empresa liga em Configurações -> App de vendas. */
+  sellerApp: SellerAppFeatures;
+}
+
+/** Chaves do app do vendedor. Desligado = o card/atalho some do app. */
+export interface SellerAppFeatures {
+  /** Meta do mês (valor e positivação) cadastrada na Área de vendas. */
+  goals: boolean;
+  /** Comissão prevista (regra ainda a definir). */
+  commission: boolean;
+  /** Saldo de conta corrente / flex do vendedor (regra ainda a definir). */
+  currentAccount: boolean;
+  /** Mensagens da empresa para a equipe (regra ainda a definir). */
+  messages: boolean;
+}
+
+/** Meta do mês de um vendedor (Área de vendas -> Metas). Nasce zerada: 0 = sem meta. */
+export interface SalesGoal {
+  salesPersonId: string;
+  /** "AAAA-MM". */
+  month: string;
+  /** Valor a vender no mês (R$). */
+  targetValue: number;
+  /** Clientes a positivar (com pelo menos 1 pedido) no mês. */
+  targetPositivation: number;
 }
 
 // ---------- Gestão de Atividades ----------

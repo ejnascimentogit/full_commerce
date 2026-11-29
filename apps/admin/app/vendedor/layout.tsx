@@ -10,5 +10,12 @@ export const metadata: Metadata = {
 };
 
 export default function VendedorLayout({ children }: { children: React.ReactNode }) {
-  return <VendedorShell>{children}</VendedorShell>;
+  return (
+    <>
+      {/* Títulos em Bricolage Grotesque (família Full). Sem internet, cai na Inter/fonte do sistema. */}
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600..800&display=swap" precedence="default" />
+      <VendedorShell>{children}</VendedorShell>
+    </>
+  );
 }

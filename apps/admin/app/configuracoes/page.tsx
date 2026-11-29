@@ -10,6 +10,7 @@ import type { Banner, FooterLink, FooterSettings, PaymentMethod, SiteCopy, Store
 import { AdminShell } from "@/components/AdminShell";
 import { RegionsSection } from "@/components/RegionsSection";
 import { ForcaVendasSection } from "@/components/ForcaVendasSection";
+import { AppVendasSection } from "@/components/AppVendasSection";
 import { PerfisSection } from "@/components/PerfisSection";
 import { TeamSection } from "@/components/TeamSection";
 import { ActivityOutcomesSection } from "@/components/ActivityOutcomesSection";
@@ -64,6 +65,11 @@ const CONFIG_SECTIONS = [
     id: "forca-vendas",
     title: "Força de vendas: faixa de preço e cliente bloqueado",
     help: "Desconto máximo e acréscimo máximo (%) que o vendedor pode aplicar sobre o preço de tabela no Novo pedido, e se cliente com título vencido pode receber pedido (fica aguardando o financeiro) ou é bloqueado já no Iniciar pedido.",
+  },
+  {
+    id: "app-vendas",
+    title: "App de vendas: meta, comissão, conta corrente e mensagens",
+    help: "Chaves que ligam ou desligam recursos do app do vendedor. Tudo começa desligado. A meta do mês aparece no Início do app quando ligada e cadastrada em Área de vendas → Metas.",
   },
   {
     id: "rota",
@@ -952,6 +958,9 @@ export default function ConfiguracoesPage() {
 
       <div id="forca-vendas" className={highlightedId === "forca-vendas" ? "ring-2 ring-brand-400 ring-offset-2 rounded-lg" : ""}>
         <ForcaVendasSection />
+      </div>
+      <div id="app-vendas" className={highlightedId === "app-vendas" ? "ring-2 ring-brand-400 ring-offset-2 rounded-lg" : ""}>
+        <AppVendasSection />
       </div>
       <div id="rota" className={highlightedId === "rota" ? "ring-2 ring-brand-400 ring-offset-2 rounded-lg" : ""}>
         <RegionsSection />

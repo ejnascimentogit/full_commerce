@@ -30,6 +30,7 @@ import type {
   OrderAuthorization,
   SalesPerson,
   SalesPersonInput,
+  SalesGoal,
   SalesRole,
   FinancialHoldOrder,
   OrderDraftData,
@@ -241,6 +242,10 @@ export interface ApiClient {
   getSalesTeam(): Promise<SalesPerson[]>;
   createSalesPerson(role: SalesRole, input: SalesPersonInput): Promise<SalesPerson>;
   updateSalesPerson(id: string, patch: Partial<SalesPersonInput>): Promise<SalesPerson>;
+  /** Metas do mês ("AAAA-MM") de toda a Área de vendas. Quem não tem meta cadastrada não aparece (vale 0). */
+  getSalesGoals(month: string): Promise<SalesGoal[]>;
+  /** Grava as metas do mês (só platformAdmin). Valor 0 = sem meta. */
+  saveSalesGoals(month: string, goals: Array<Omit<SalesGoal, "month">>): Promise<SalesGoal[]>;
   createTeamMember(input: CreateTeamMemberInput): Promise<AdminUser>;
   updateTeamMember(id: string, patch: UpdateTeamMemberInput): Promise<AdminUser>;
   getStaffSectors(): Promise<StaffSector[]>;
@@ -313,6 +318,8 @@ export interface ApiClient {
   getSalesCustomers(): Promise<Customer[]>;
   /** App do vendedor, aba Pedidos: pedidos dos clientes da carteira + os que ele digitou, últimos 90 dias. */
   getSalesOrders(): Promise<SalesOrder[]>;
+  /** App do vendedor: meta do mês atual de quem está logado (null = sem cadastro ou sem meta). */
+  getSalesGoal(): Promise<SalesGoal | null>;
   /** Sincronização completa do app do vendedor (carteira, produtos, pedidos, financeiro e histórico de cada cliente). */
   getSalesSync(): Promise<SalesSnapshot>;
   /** Aba Financeiro da ficha: títulos do cliente, resumo (em aberto/vencido/bloqueado) e a regra de cliente bloqueado. */

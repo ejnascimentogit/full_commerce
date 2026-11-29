@@ -20,7 +20,7 @@ export default function VendedorEntrarPage() {
   // ?renovar=1: o acesso venceu (a fila do app pediu login de novo) — não volta direto mesmo com o usuário guardado.
   useEffect(() => {
     const renovar = new URLSearchParams(window.location.search).has("renovar");
-    if (!loading && user && !renovar) router.replace("/vendedor/pedidos");
+    if (!loading && user && !renovar) router.replace("/vendedor/inicio");
   }, [loading, user, router]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -29,7 +29,7 @@ export default function VendedorEntrarPage() {
     setError(null);
     try {
       await login(email.trim(), password, { keepSignedIn: true });
-      router.replace("/vendedor/pedidos");
+      router.replace("/vendedor/inicio");
     } catch (err) {
       setError(
         err instanceof Error && err.message === "CHANNEL_FORBIDDEN"
