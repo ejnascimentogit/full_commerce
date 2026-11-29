@@ -86,7 +86,7 @@ export function AppearanceControl({ inline = false }: { inline?: boolean }) {
   }
 
   return (
-    <div className="px-5 py-3 border-t border-slate-800">
+    <div className="px-4 py-3 border-t border-slate-700">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">Aparência</p>
       <div className="flex items-center justify-between text-sm text-slate-300 mb-3">
         <span>{dark ? "🌙 Modo escuro" : "☀️ Modo claro"}</span>
