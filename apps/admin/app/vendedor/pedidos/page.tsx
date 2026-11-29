@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { OrderAuthorization, OrderStatus, SalesOrder } from "@ecommerce/types";
 import { OrderTimeline } from "@/components/forca-vendas/OrderTimeline";
-import { formatItemQuantity, ORDER_BLOCK_REASON_LABEL, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import { customerNumber, formatItemQuantity, ORDER_BLOCK_REASON_LABEL, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
 import { useVendedorChrome } from "@/components/vendedor/VendedorShell";
@@ -64,6 +64,27 @@ const STRIPE: Record<OrderStatus, string> = {
 };
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const monthKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
+// Busca da aba Pedidos: nome do cliente, código do cliente, nº do pedido (ou pré-número) e data ("29/11", "29/11/2026"
+// ou "2026-11-29"). Sem acento e sem diferença de maiúscula.
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function orderMatches(o: SalesOrder, query: string, customerCode?: string): boolean {
+  const q = fold(query.trim());
+  if (!q) return true;
+  const date = new Date(o.createdAt);
+  const br = date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }); // 29/11/2026
+  const iso = date.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }); // 2026-11-29
+  const digits = q.replace(/\D/g, "");
+  return (
+    fold(o.customerName ?? "").includes(q) ||
+    fold(o.orderNumber).includes(q) ||
+    (!!o.preNumber && o.preNumber.includes(q)) ||
+    (!!customerCode && !!digits && digits === q && customerCode.includes(digits)) ||
+    (!!digits && o.orderNumber.replace(/\D/g, "").includes(digits) && digits === q) ||
+    br.startsWith(q) ||
+    br.includes(q) ||
+    iso.includes(q)
+  );
+}
 const SHORT_REASON: Record<string, string> = { financeiro: "financeiro", pagamento: "pagamento", estoque: "estoque", cadastro: "cadastro" };
 const STEPS_STATUS: OrderStatus[] = ["RELEASED", "ASSEMBLED", "INVOICED", "OUT_FOR_DELIVERY", "DELIVERED"];
 
@@ -81,8 +102,11 @@ function PedidosInner() {
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(params.get("pedido"));
   const [timelineOpen, setTimelineOpen] = useState(false);
+  const [itemsOpen, setItemsOpen] = useState(false);
   const [returnId, setReturnId] = useState<string | null>(null);
   const [authorizations, setAuthorizations] = useState<OrderAuthorization[]>([]);
+  // Código do cliente (ex.: 1004) por id, pra mostrar na linha e buscar por ele.
+  const [codes, setCodes] = useState<Map<string, string>>(new Map());
   const [authId, setAuthId] = useState<string | null>(null);
   const openAuth = authorizations.find((a) => a.id === authId);
   const returned = queue.find((q) => q.id === returnId);
@@ -97,6 +121,10 @@ function PedidosInner() {
         setError(false);
       })
       .catch(() => setError(true));
+    api
+      .getSalesCustomers()
+      .then((list) => setCodes(new Map((list ?? []).filter((c) => c.code).map((c) => [c.id, customerNumber(c.code!)]))))
+      .catch(() => undefined);
     api
       .getSalesAuthorizations()
       .then((a) => setAuthorizations(a ?? []))
@@ -122,7 +150,7 @@ function PedidosInner() {
     return inPeriod.filter((o) => {
       if (filtro !== "todos" && sellerStage(o).key !== filtro) return false;
       if (!q) return true;
-      return o.orderNumber.toLowerCase().includes(q) || (o.customerName ?? "").toLowerCase().includes(q);
+      return orderMatches(o, q, codes.get(o.customerId));
     });
   }, [inPeriod, filtro, query]);
 
@@ -155,7 +183,7 @@ function PedidosInner() {
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Buscar por cliente ou nº do pedido"
+        placeholder="Cliente, código, nº do pedido ou data"
         className="w-full border border-slate-300 rounded-md px-3 py-2.5 text-sm mb-2 bg-white"
       />
       <div className="flex gap-2 overflow-x-auto mb-3 -mx-1 px-1">
@@ -284,9 +312,12 @@ function PedidosInner() {
             <li key={o.id}>
               <button
                 type="button"
-                // Toca no pedido -> vai direto para a ficha do cliente (cadastro, plano, endereço, rota, financeiro,
-                // pedidos com a linha do tempo de cada um) e, se estiver tudo certo, Iniciar pedido.
-                onClick={() => router.push(`/vendedor/clientes?cliente=${o.customerId}`)}
+                // Toca no pedido -> abre o resumo do pedido (itens, totais, situação). A ficha do cliente só pelo botão do resumo.
+                onClick={() => {
+                  setTimelineOpen(false);
+                  setItemsOpen(false);
+                  setOpenId(o.id);
+                }}
                 className="full-stripe w-full text-left px-4 py-3 flex items-center gap-3 active:bg-slate-50"
                 style={{ ["--e" as string]: STRIPE[o.status] }}
               >
@@ -303,7 +334,8 @@ function PedidosInner() {
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-medium text-slate-900 truncate">{o.customerName ?? "Cliente"}</span>
                   <span className="block text-xs text-slate-500">
-                    {o.orderNumber} · {new Date(o.createdAt).toLocaleDateString("pt-BR")} · {o.origin === "painel" ? o.sellerName ?? "Vendedor" : "Loja"}
+                    {o.orderNumber} · {new Date(o.createdAt).toLocaleDateString("pt-BR")}
+                    {codes.get(o.customerId) ? ` · Cliente ${codes.get(o.customerId)}` : ""} · {o.origin === "painel" ? o.sellerName ?? "Vendedor" : "Loja"}
                   </span>
                 </span>
                 <span className="text-right shrink-0">
@@ -483,7 +515,20 @@ function PedidosInner() {
                 )}
               </div>
             )}
-            <ul className="mt-4 divide-y divide-slate-100 border-y border-slate-100">
+            {/* Itens fechados: o resumo mostra só os dados básicos; a lista abre quando o vendedor pede. */}
+            <button
+              type="button"
+              onClick={() => setItemsOpen(!itemsOpen)}
+              aria-expanded={itemsOpen}
+              className="mt-4 w-full flex items-center justify-between gap-2 border-y border-slate-100 py-2.5 text-sm"
+            >
+              <span className="font-medium text-slate-900">
+                {itemsOpen ? "▾" : "▸"} Itens <span className="text-slate-500 font-normal">({open.items.length})</span>
+              </span>
+              <span className="text-xs text-[var(--full-ink)] font-semibold">{itemsOpen ? "Ocultar" : "Ver itens"}</span>
+            </button>
+            {itemsOpen && (
+            <ul className="divide-y divide-slate-100 border-b border-slate-100">
               {open.items.map((i) => (
                 <li key={i.productId} className="py-2.5 flex gap-3 text-sm">
                   <span className="flex-1 min-w-0">
@@ -497,6 +542,7 @@ function PedidosInner() {
                 </li>
               ))}
             </ul>
+            )}
             <dl className="mt-3 space-y-1 text-sm">
               <div className="flex justify-between">
                 <dt className="text-slate-500">Frete</dt>
@@ -553,9 +599,9 @@ function PedidosInner() {
               </button>
               <Link
                 href={`/vendedor/clientes?cliente=${open.customerId}`}
-                className="flex-1 text-center bg-brand-600 text-white rounded-md py-2.5 text-sm font-medium"
+                className="flex-1 text-center bg-[var(--full-navy)] text-white rounded-md py-2.5 text-sm font-medium"
               >
-                Novo pedido p/ cliente
+                Abrir ficha do cliente
               </Link>
             </div>
           </div>
