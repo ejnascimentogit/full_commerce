@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AdminUser, Customer, Order, OrderDraft, OrderIssue, PaymentMethod, SalesOrderLine, SalesProduct, StoreSettings } from "@ecommerce/types";
 import {
   customerNumber,
@@ -58,7 +58,7 @@ const SERVER_ERRORS: Record<string, string> = {
   CUSTOMER_BLOCKED: "Cliente bloqueado. Favor contatar o financeiro da empresa.",
 };
 
-function newDraftId(): string {
+export function newDraftId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
@@ -85,7 +85,8 @@ export function PedidoEditor({
   /** Cliente com título vencido (e a empresa aceita pedido assim): avisa que o pedido fica aguardando o financeiro. */
   financeBlocked?: boolean;
   onSent: (order: QueuedResult) => void;
-  onBack: () => void;
+  /** emptyDraftId: rascunho sem item nenhum (o vendedor desistiu): quem chamou apaga. */
+  onBack: (emptyDraftId?: string) => void;
   onDraftSaved: (draft: OrderDraft) => void;
 }) {
   const enabledMethods = PAYMENT_METHOD_ORDER.filter((m) => settings.enabledPaymentMethods.includes(m));
@@ -93,8 +94,10 @@ export function PedidoEditor({
   const api = useSalesApi();
   const planLocked = !!customer.preferredPaymentMethod && !canChangePlan;
 
-  const [tab, setTab] = useState<PedidoTab>(draft?.data.items.length ? "itens" : "produtos");
-  const [draftId, setDraftId] = useState<string | undefined>(draft?.id);
+  const [tab, setTab] = useState<PedidoTab>(draft?.data.items.length ? "itens" : "cabecalho");
+  const preNumber = draft?.data.preNumber;
+  const [autoSave, setAutoSave] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const draftId = draft?.id;
   const [lines, setLines] = useState<SalesOrderLine[]>(draft?.data.items ?? []);
   const [addressId, setAddressId] = useState<string | undefined>(draft?.data.addressId ?? defaultAddressId(customer));
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | undefined>(
@@ -186,25 +189,32 @@ export function PedidoEditor({
       items: lines,
       returnIssues: issues.length ? issues : undefined,
       returnMessage,
+      preNumber,
     };
   }
 
-  async function saveDraft() {
-    setBusy("draft");
-    setMessage(null);
-    try {
-      const id = draftId ?? newDraftId();
-      const saved = await api.saveOrderDraft(id, { customerId: customer.id, data: draftData() });
-      if (!saved) throw new Error("UNAUTHENTICATED");
-      setDraftId(saved.id);
-      onDraftSaved(saved);
-      setMessage({ tone: "ok", text: "Rascunho salvo. Dá para continuar depois, de qualquer aparelho." });
-    } catch {
-      setMessage({ tone: "error", text: "Não deu para salvar o rascunho. Tente de novo." });
-    } finally {
-      setBusy(null);
+  // Salva sozinho (no aparelho e, com sinal, no servidor) a cada mudança: puxar a tela pra atualizar ou fechar o app
+  // não perde o pedido nem a pré-numeração — ele reabre do mesmo ponto.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
     }
-  }
+    if (!draftId) return;
+    setAutoSave("saving");
+    const t = setTimeout(() => {
+      api
+        .saveOrderDraft(draftId, { customerId: customer.id, data: draftData() })
+        .then((saved) => {
+          if (saved) onDraftSaved(saved);
+          setAutoSave("saved");
+        })
+        .catch(() => setAutoSave("error"));
+    }, 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- salva quando o conteúdo muda
+  }, [lines, addressId, paymentMethod, installments, note, issues, returnMessage]);
 
   async function send() {
     if (errorCount > 0 || !addressId || !paymentMethod) {
@@ -228,6 +238,7 @@ export function PedidoEditor({
             return p ? { ...l, unitPrice: lineNetPrice(p, l), listPriceSeen: salesBasePrice(p) } : l;
           }),
           draftId,
+          preNumber,
         },
         // Só usado se cair na fila (sem sinal): mostra de quem é e quanto vale enquanto não sobe.
         { customerName: customerDisplayName(customer), total: totals.total, itemCount: lines.length },
@@ -253,15 +264,28 @@ export function PedidoEditor({
 
   return (
     <div>
-      <button type="button" onClick={onBack} className="text-sm text-slate-500 hover:text-slate-800 mb-3">
+      <button type="button" onClick={() => onBack(lines.length === 0 ? draftId : undefined)} className="text-sm text-slate-500 hover:text-slate-800 mb-3">
         ‹ Voltar para a ficha
       </button>
-      <div className="flex items-baseline justify-between gap-2 mb-3">
+      <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
-          {customer.code && <p className="text-xs font-mono text-slate-500">Cliente {customerNumber(customer.code)}</p>}
+          <p className="text-xs font-mono text-slate-500">
+            {preNumber ? `Pré-pedido ${preNumber}` : "Rascunho"}
+            {customer.code ? ` · Cliente ${customerNumber(customer.code)}` : ""}
+          </p>
           <h2 className="text-lg font-semibold text-slate-900 truncate">{customerDisplayName(customer)}</h2>
+          <p className="text-[11px] text-slate-400">
+            {autoSave === "saving" ? "Salvando…" : autoSave === "error" ? "⚠ Não salvou: tente de novo" : autoSave === "saved" ? "✓ Salvo" : " "}
+          </p>
         </div>
-        {draftId && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 shrink-0">Rascunho</span>}
+        <button
+          type="button"
+          onClick={send}
+          disabled={busy !== null || products === null || lines.length === 0}
+          className="shrink-0 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-md"
+        >
+          {busy === "send" ? "Enviando…" : "Transmitir"}
+        </button>
       </div>
 
       {(issues.length > 0 || returnMessage) && (
@@ -529,6 +553,20 @@ export function PedidoEditor({
             </dl>
           </Card>
           <p className="text-xs text-slate-500">Valores de itens com peso variável são estimados; o total final pode mudar na separação.</p>
+          {errorCount > 0 ? (
+            <button type="button" onClick={() => setTab("alertas")} className="w-full mt-2 border border-red-300 text-red-700 bg-red-50 rounded-md py-3 text-sm font-medium">
+              {errorCount} {errorCount === 1 ? "pendência" : "pendências"} antes de enviar — ver em Alertas
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={send}
+              disabled={busy !== null || products === null || lines.length === 0}
+              className="w-full mt-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-semibold rounded-md py-3"
+            >
+              {busy === "send" ? "Enviando…" : `Enviar pedido · ${money(totals.total)}`}
+            </button>
+          )}
         </>
       )}
 
@@ -572,22 +610,16 @@ export function PedidoEditor({
             </p>
             <p className="text-lg font-semibold text-slate-900 whitespace-nowrap">{money(totals.total)}</p>
           </div>
-          <button
-            type="button"
-            onClick={saveDraft}
-            disabled={busy !== null || lines.length === 0}
-            className="shrink-0 border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50 text-sm font-medium px-3 py-2.5 rounded-md"
-          >
-            {busy === "draft" ? "Salvando…" : <>Salvar<span className="hidden sm:inline"> rascunho</span></>}
-          </button>
-          <button
-            type="button"
-            onClick={send}
-            disabled={busy !== null || products === null}
-            className="shrink-0 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-sm font-medium px-4 py-2.5 rounded-md"
-          >
-            {busy === "send" ? "Enviando…" : "Enviar pedido"}
-          </button>
+          {tab !== "totais" && (
+            <button
+              type="button"
+              onClick={() => setTab("totais")}
+              disabled={lines.length === 0}
+              className="shrink-0 border border-brand-600 text-brand-700 disabled:opacity-40 text-sm font-medium px-4 py-2.5 rounded-md"
+            >
+              Totais e enviar ›
+            </button>
+          )}
         </div>
       </div>
 

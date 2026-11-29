@@ -425,6 +425,8 @@ export interface Order {
   commercialAuthorizedBy?: string;
   /** Área de vendas no momento do pedido (vendedor do cliente, supervisor e gerente). */
   salesRepId?: string;
+  /** Pré-numeração do app do vendedor. */
+  preNumber?: string;
   salesSupervisorId?: string;
   salesManagerId?: string;
 }
@@ -563,6 +565,8 @@ export interface OrderDraftData {
   items: SalesOrderLine[];
   /** Pedido que voltou recusado (status de retorno): as divergências a corrigir antes de transmitir de novo. */
   returnIssues?: OrderIssue[];
+  /** Pré-numeração dada ao Iniciar pedido (segue até virar pedido). */
+  preNumber?: string;
   /** Motivo geral da recusa, quando não é de item (ex.: cliente bloqueado, pedido mínimo). */
   returnMessage?: string;
 }
@@ -642,6 +646,8 @@ export interface CreateAdminOrderInput {
   draftId?: string;
   /** UUID gerado no aparelho (app do vendedor): reenviar o mesmo pedido não duplica — o servidor devolve o já gravado. */
   clientRequestId?: string;
+  /** Pré-numeração do aparelho (dada ao Iniciar pedido). */
+  preNumber?: string;
 }
 
 export interface OrderItemAdjustment {

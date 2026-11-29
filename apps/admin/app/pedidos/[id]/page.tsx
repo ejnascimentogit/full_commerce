@@ -420,7 +420,10 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
         {order.origin === "painel" && (
           <div className="sm:col-span-3 border-t border-slate-100 pt-3">
             <h3 className="font-semibold text-slate-900 mb-1">Digitado pelo vendedor</h3>
-            <p className="text-slate-600">{order.sellerName ?? "Painel"}</p>
+            <p className="text-slate-600">
+              {order.sellerName ?? "Painel"}
+              {order.preNumber ? ` · pré-pedido ${order.preNumber}` : ""}
+            </p>
             {order.note && <p className="text-slate-600 mt-1">Observação: {order.note}</p>}
           </div>
         )}
