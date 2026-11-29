@@ -1,0 +1,35 @@
+// Versões do app do vendedor (PWA instalado pelo link). A mais nova fica primeiro. Ao publicar mudança no app, acrescente
+// uma linha aqui: aparece no Portal de vendas (aba App do vendedor) e no rodapé de Mais, pra todo mundo saber qual versão
+// está usando. O app atualiza sozinho ao abrir com internet (service worker busca sempre a versão nova).
+export interface AppVersion {
+  version: string;
+  date: string; // AAAA-MM-DD
+  notes: string[];
+}
+
+export const APP_VENDEDOR_VERSIONS: AppVersion[] = [
+  {
+    version: "1.2.0",
+    date: "2026-11-29",
+    notes: [
+      "Ícone novo (família Full) e tela de entrada nova.",
+      "Pedidos: tocar abre o resumo do pedido; itens e linha do tempo abrem sob demanda.",
+      "Busca por cliente, código do cliente, número do pedido ou data.",
+    ],
+  },
+  {
+    version: "1.1.0",
+    date: "2026-11-29",
+    notes: [
+      "Novo visual da família Full e aba Início com o resumo do dia, meta e gráfico dos últimos 7 dias.",
+      "Abas Início, Clientes, Pedidos e Mais; Sincronizar no topo.",
+    ],
+  },
+  {
+    version: "1.0.0",
+    date: "2026-11-28",
+    notes: ["Primeira versão: pedidos, clientes e produtos, funcionando sem internet."],
+  },
+];
+
+export const APP_VENDEDOR_VERSION = APP_VENDEDOR_VERSIONS[0].version;

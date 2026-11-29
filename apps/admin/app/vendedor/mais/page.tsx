@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { APP_VENDEDOR_VERSION } from "@/lib/app-vendedor-versao";
 
 // App do vendedor -> Mais: o que não cabe nas abas de baixo. Produtos já funciona; o resto entra nas próximas fases.
 const ITEMS: { href?: string; label: string; hint: string; icon: string }[] = [
@@ -12,6 +13,7 @@ const ITEMS: { href?: string; label: string; hint: string; icon: string }[] = [
 
 export default function VendedorMais() {
   return (
+    <>
     <ul className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
       {ITEMS.map((it) => {
         const body = (
@@ -41,5 +43,7 @@ export default function VendedorMais() {
         );
       })}
     </ul>
+    <p className="text-center text-xs text-slate-400 mt-4">App de vendas · versão {APP_VENDEDOR_VERSION}</p>
+    </>
   );
 }
