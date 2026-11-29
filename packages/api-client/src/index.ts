@@ -29,6 +29,8 @@ export {
   LEGACY_ORDER_STATUS,
   CUSTOMER_ORDER_STATUS_LABEL,
   customerOrderStatusLabel,
+  customerDisplayName,
+  customerSubtitle,
   PAYMENT_METHOD_ORDER,
   PAYMENT_METHOD_LABEL,
   calculateOrderTotals,

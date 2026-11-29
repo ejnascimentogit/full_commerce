@@ -363,6 +363,11 @@ function mapAddress(a: Record<string, unknown>) {
   };
 }
 
+// Nome do cliente para telas e listas: razão social (ou fantasia) da pessoa jurídica; `name` é só o contato.
+function customerDisplayName(c: Row): string {
+  return String(c.business_name || c.trade_name || c.name || "").trim();
+}
+
 function mapCustomer(c: Record<string, unknown>, addresses: Record<string, unknown>[]) {
   return {
     id: c.id,
@@ -2383,7 +2388,7 @@ async function salesOrdersData(admin: Row, opts: { days: number; limit: number }
   }
   let query = eco()
     .from("orders")
-    .select("*, customers(name, business_name)")
+    .select("*, customers(name, business_name, trade_name)")
     .eq("company_id", admin.company_id)
     .gte("created_at", since)
     .order("created_at", { ascending: false })
@@ -2407,7 +2412,7 @@ async function salesOrdersData(admin: Row, opts: { days: number; limit: number }
     const cust = (o.customers ?? {}) as Row;
     return {
       ...mapOrder({ ...o, order_status_history: [] }, byOrder.get(o.id as string) ?? []),
-      customerName: (cust.business_name as string) || (cust.name as string) || undefined,
+      customerName: customerDisplayName(cust) || undefined,
     };
   });
 }
@@ -2704,7 +2709,7 @@ async function createSalesOrder(
         seller_admin_id: admin.id,
         seller_name: admin.name,
         customer_id: customer.id,
-        customer_name: customer.business_name || customer.name,
+        customer_name: customerDisplayName(customer),
         input: stored,
         issues,
         total,
@@ -2895,7 +2900,7 @@ function mapReceivable(r: Row) {
   return {
     id: r.id,
     customerId: r.customer_id,
-    customerName: cust ? ((cust.business_name as string) || (cust.name as string)) : undefined,
+    customerName: cust ? customerDisplayName(cust) : undefined,
     orderId: r.order_id ?? undefined,
     documentNumber: r.document_number,
     issueDate: r.issue_date,
@@ -2949,7 +2954,7 @@ app.get("/admin/receivables", async (c) => {
   const status = c.req.query("status") ?? "open";
   let query = eco()
     .from("receivables")
-    .select("*, customers(name, business_name)")
+    .select("*, customers(name, business_name, trade_name)")
     .eq("company_id", admin.company_id)
     .order("due_date", { ascending: true })
     .limit(1000);
@@ -2987,7 +2992,7 @@ app.post("/admin/receivables", async (c) => {
       note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 300) : null,
       created_by_name: admin.name,
     })
-    .select("*, customers(name, business_name)")
+    .select("*, customers(name, business_name, trade_name)")
     .single();
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   return c.json(mapReceivable(data));
@@ -3022,7 +3027,7 @@ app.patch("/admin/receivables/:id", async (c) => {
     row.amount = amount;
   }
   if ("note" in patch) row.note = typeof patch.note === "string" && patch.note.trim() ? patch.note.trim().slice(0, 300) : null;
-  const { data, error } = await eco().from("receivables").update(row).eq("id", current.id).select("*, customers(name, business_name)").single();
+  const { data, error } = await eco().from("receivables").update(row).eq("id", current.id).select("*, customers(name, business_name, trade_name)").single();
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   return c.json(mapReceivable(data));
 });
@@ -3047,7 +3052,7 @@ app.post("/admin/receivables/:id/pay", async (c) => {
       updated_at: new Date().toISOString(),
     })
     .eq("id", current.id)
-    .select("*, customers(name, business_name)")
+    .select("*, customers(name, business_name, trade_name)")
     .single();
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   return c.json(mapReceivable(data));
@@ -3061,7 +3066,7 @@ app.post("/admin/receivables/:id/unpay", async (c) => {
     .from("receivables")
     .update({ paid: false, paid_amount: null, paid_at: null, payment_method: null, paid_by_name: null, updated_at: new Date().toISOString() })
     .eq("id", current.id)
-    .select("*, customers(name, business_name)")
+    .select("*, customers(name, business_name, trade_name)")
     .single();
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   return c.json(mapReceivable(data));
@@ -3166,7 +3171,7 @@ app.get("/admin/financial-holds", async (c) => {
   const status = c.req.query("status") ?? "pending";
   let query = eco()
     .from("orders")
-    .select("*, customers(name, business_name)")
+    .select("*, customers(name, business_name, trade_name)")
     .eq("company_id", admin.company_id)
     .order("created_at", { ascending: false })
     .limit(300);
@@ -3186,7 +3191,7 @@ app.get("/admin/financial-holds", async (c) => {
     rows.map((o) => {
       const { allowBlockedCustomerOrders: _a, ...summary } = summaries.get(o.customer_id as string) ?? ({} as Record<string, unknown>);
       const cust = o.customers as Row | null;
-      return { ...mapOrder({ ...o, order_status_history: [] }, [], []), customerName: cust?.business_name || cust?.name, finance: summary };
+      return { ...mapOrder({ ...o, order_status_history: [] }, [], []), customerName: cust ? customerDisplayName(cust) : undefined, finance: summary };
     }),
   );
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { apiClient, packSizeOf, unitPriceOf } from "@ecommerce/api-client";
+import { apiClient, packSizeOf, unitPriceOf, customerDisplayName } from "@ecommerce/api-client";
 import type { Cart, Customer, Product } from "@ecommerce/types";
 import { WhatsappButton, WhatsappPanel } from "@/components/WhatsappMessage";
 import { productList } from "@/lib/whatsapp";
@@ -126,7 +126,7 @@ export function PerdidosTab() {
               <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50 border-b border-slate-200">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="font-semibold text-slate-900">{group.customer?.name ?? "Cliente não encontrado"}</h2>
+                    <h2 className="font-semibold text-slate-900">{group.customer ? customerDisplayName(group.customer) : "Cliente não encontrado"}</h2>
                     <span
                       className={`text-xs font-medium px-2 py-0.5 rounded-full ${many ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}
                     >

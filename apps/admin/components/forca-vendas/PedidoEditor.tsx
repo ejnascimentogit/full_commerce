@@ -20,8 +20,7 @@ import {
   salesPriceRange,
   salesOrderTotals,
   userCan,
-  type QueuedResult,
-} from "@ecommerce/api-client";
+  type QueuedResult, customerDisplayName } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { Card, defaultAddressId, planLabel, Tabs } from "./shared";
 import { useSalesApi } from "./sales-api-context";
@@ -231,7 +230,7 @@ export function PedidoEditor({
           draftId,
         },
         // Só usado se cair na fila (sem sinal): mostra de quem é e quanto vale enquanto não sobe.
-        { customerName: customer.businessName || customer.name, total: totals.total, itemCount: lines.length },
+        { customerName: customerDisplayName(customer), total: totals.total, itemCount: lines.length },
       );
       if (!order) throw new Error("UNAUTHENTICATED");
       onSent(order);
@@ -260,7 +259,7 @@ export function PedidoEditor({
       <div className="flex items-baseline justify-between gap-2 mb-3">
         <div className="min-w-0">
           {customer.code && <p className="text-xs font-mono text-slate-500">Cliente {customerNumber(customer.code)}</p>}
-          <h2 className="text-lg font-semibold text-slate-900 truncate">{customer.name}</h2>
+          <h2 className="text-lg font-semibold text-slate-900 truncate">{customerDisplayName(customer)}</h2>
         </div>
         {draftId && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 shrink-0">Rascunho</span>}
       </div>

@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
-import { apiClient, customerNumber, ORDER_STATUS_FLOW, ORDER_STATUS_LABEL, userCan } from "@ecommerce/api-client";
+import { apiClient, customerNumber, ORDER_STATUS_FLOW, ORDER_STATUS_LABEL, userCan, customerDisplayName } from "@ecommerce/api-client";
 import type { Customer, Order, OrderStatus } from "@ecommerce/types";
 import { WhatsappButton, WhatsappPanel } from "@/components/WhatsappMessage";
 import { money, productList } from "@/lib/whatsapp";
@@ -94,7 +94,7 @@ export function PedidosTab() {
                 </td>
                 <td className="px-4 py-2.5 text-slate-500 font-mono text-xs">{customerNumber(customer?.code)}</td>
                 <td className="px-4 py-2.5 text-slate-700">
-                  {customer?.name ?? "—"}
+                  {customer ? customerDisplayName(customer) : "—"}
                   {customer?.businessName && <span className="block text-xs text-slate-400">{customer.businessName}</span>}
                 </td>
                 <td className="px-4 py-2.5 text-slate-500">{new Date(order.createdAt).toLocaleDateString("pt-BR")}</td>

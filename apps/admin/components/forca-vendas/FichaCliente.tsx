@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Customer, CustomerFinance, DeliveryRegion, Order, StoreSettings } from "@ecommerce/types";
-import { daysBetween, RECEIVABLE_SITUATION_LABEL, receivableSituation, todayInSaoPaulo, customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, ORDER_BLOCK_REASON_LABEL, formatItemQuantity, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import { daysBetween, RECEIVABLE_SITUATION_LABEL, receivableSituation, todayInSaoPaulo, customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, ORDER_BLOCK_REASON_LABEL, formatItemQuantity, PAYMENT_METHOD_LABEL, customerDisplayName, customerSubtitle } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { OrderTimeline } from "./OrderTimeline";
 import { Card, daysSince, Field, planLabel, shortDate, Tabs } from "./shared";
@@ -72,8 +72,8 @@ export function FichaCliente({
       </button>
       <div className="bg-white border border-slate-200 rounded-lg p-4 mb-4">
         {customer.code && <p className="text-xs font-mono text-slate-500">Cliente {customerNumber(customer.code)}</p>}
-        <h2 className="text-lg font-semibold text-slate-900">{customer.name}</h2>
-        {customer.businessName && <p className="text-sm text-slate-500">{customer.businessName}</p>}
+        <h2 className="text-lg font-semibold text-slate-900">{customerDisplayName(customer)}</h2>
+        {customerSubtitle(customer) && <p className="text-sm text-slate-500">{customerSubtitle(customer)}</p>}
         <div className="flex flex-wrap gap-2 mt-2 text-xs">
           <span className={`px-2 py-0.5 rounded-full ${customer.status === "active" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
             {customer.status === "active" ? "Ativo" : "Inativo"}

@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiClient, formatItemQuantity, PAYMENT_METHOD_LABEL, PAYMENT_METHOD_ORDER, userCan } from "@ecommerce/api-client";
+import { apiClient, formatItemQuantity, PAYMENT_METHOD_LABEL, PAYMENT_METHOD_ORDER, userCan, customerDisplayName } from "@ecommerce/api-client";
 import type { Customer, PaymentMethod, Quote, StoreSettings } from "@ecommerce/types";
 import { AdminShell } from "@/components/AdminShell";
 import { useAdminAuth } from "@/lib/admin-auth-context";
@@ -126,7 +126,7 @@ export default function OrcamentoDetailPage({ params }: { params: Promise<{ id: 
         <span className={`text-xs px-2 py-0.5 rounded-full ${QUOTE_STATUS_BADGE[quote.status]}`}>{QUOTE_STATUS_LABEL[quote.status]}</span>
       </div>
       <p className="text-sm text-slate-500 mb-6">
-        {customer?.name ?? "Cliente"} - pedido em {new Date(quote.createdAt).toLocaleDateString("pt-BR")}
+        {customer ? customerDisplayName(customer) : "Cliente"} - pedido em {new Date(quote.createdAt).toLocaleDateString("pt-BR")}
       </p>
 
       {quote.note && (

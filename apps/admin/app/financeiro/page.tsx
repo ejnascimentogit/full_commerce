@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiClient, customerNumber, PAYMENT_METHOD_LABEL, userCan } from "@ecommerce/api-client";
+import { apiClient, customerNumber, PAYMENT_METHOD_LABEL, userCan, customerDisplayName } from "@ecommerce/api-client";
 import type { Customer, Order } from "@ecommerce/types";
 import { AdminShell } from "@/components/AdminShell";
 import { useAdminAuth } from "@/lib/admin-auth-context";
@@ -129,6 +129,7 @@ export default function FinanceiroPage() {
     ? ranked.filter(
         (f) =>
           f.customer.name.toLowerCase().includes(term) ||
+          customerDisplayName(f.customer).toLowerCase().includes(term) ||
           f.customer.email.toLowerCase().includes(term) ||
           (f.customer.code ?? "").toLowerCase().includes(term),
       )
@@ -207,7 +208,7 @@ export default function FinanceiroPage() {
                     >
                       <p className="text-sm font-medium text-slate-900">
                         <span className="font-mono text-xs text-slate-500 mr-1.5">{customerNumber(f.customer.code)}</span>
-                        {f.customer.name}
+                        {customerDisplayName(f.customer)}
                       </p>
                       {f.customer.businessName && <p className="text-xs text-slate-400">{f.customer.businessName}</p>}
                       <div className="flex justify-between items-center mt-1">
@@ -235,7 +236,7 @@ export default function FinanceiroPage() {
                   <div className="bg-white border border-slate-200 rounded-lg p-5">
                     <div className="flex items-start justify-between mb-4">
                       <div>
-                        <h2 className="text-lg font-bold text-slate-900">{selected.customer.name}</h2>
+                        <h2 className="text-lg font-bold text-slate-900">{customerDisplayName(selected.customer)}</h2>
                         {selected.customer.businessName && (
                           <p className="text-sm text-slate-500">{selected.customer.businessName}</p>
                         )}
