@@ -22,7 +22,7 @@ export function AppVendedorTab() {
       .catch(() => setQr(null));
   }, []);
 
-  const message = `Olá! Instale o app de vendas${brand ? ` da ${brand.storeName}` : ""} pelo link: ${url}\n\nAndroid (Chrome): abra o link e toque em "Instalar". iPhone (Safari): abra o link, toque em Compartilhar e em "Adicionar à Tela de Início". Entre com o seu e-mail e senha.`;
+  const message = `Olá! Instale o app de vendas${brand ? ` da ${brand.storeName}` : ""} pelo link: ${url}\n\nAndroid (Chrome): abra o link e toque no botão "Instalar o app no celular" (ou ⋮ > Instalar app). Não use a seta de baixar do Chrome: ela só salva uma cópia da página. iPhone (Safari): abra o link, toque em Compartilhar e em "Adicionar à Tela de Início". Entre com o seu e-mail e senha.`;
 
   async function copy() {
     try {

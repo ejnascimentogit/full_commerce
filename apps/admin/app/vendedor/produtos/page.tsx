@@ -5,6 +5,7 @@ import type { SalesProduct } from "@ecommerce/types";
 import { packSizeOf, packUnitLabel, salesBasePrice } from "@ecommerce/api-client";
 import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
 import { money } from "@/lib/whatsapp";
+import { ProductThumb } from "@/components/forca-vendas/ProductThumb";
 
 // App do vendedor -> Produtos: consulta rápida de preço, embalagem, promoção e estoque (só leitura). Busca por nome,
 // código, marca, código de referência ou embalagem.
@@ -64,6 +65,8 @@ export default function VendedorProdutosPage() {
               return (
                 <li key={p.id}>
                   <button type="button" onClick={() => setOpen(p)} className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-slate-50">
+                    {/* Foto do produto à esquerda (a capa); sem foto, um quadrado com ícone de caixa. */}
+                    <ProductThumb src={p.photos[0]} />
                     <span className="flex-1 min-w-0">
                       <span className="block text-sm font-medium text-slate-900">{p.name}</span>
                       <span className="block text-xs text-slate-500">
@@ -100,10 +103,7 @@ export default function VendedorProdutosPage() {
             aria-label={open.name}
           >
             <div className="flex gap-3">
-              {open.photos[0] && (
-                // eslint-disable-next-line @next/next/no-img-element -- fotos do catálogo (URL externa ou data-URI)
-                <img src={open.photos[0]} alt="" className="w-20 h-20 rounded-md object-contain border border-slate-100 shrink-0" />
-              )}
+              <ProductThumb src={open.photos[0]} size="lg" />
               <div className="min-w-0">
                 <h2 className="text-base font-semibold text-slate-900">{open.name}</h2>
                 <p className="text-xs text-slate-500">
@@ -145,3 +145,4 @@ function Row({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+

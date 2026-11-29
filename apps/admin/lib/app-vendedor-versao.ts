@@ -9,6 +9,14 @@ export interface AppVersion {
 
 export const APP_VENDEDOR_VERSIONS: AppVersion[] = [
   {
+    version: "1.2.1",
+    date: "2026-11-29",
+    notes: [
+      "Botão \"Instalar o app no celular\" na tela de entrada (Chrome/Android) e passo a passo para iPhone.",
+      "Foto do produto à esquerda em Produtos e na lista de itens do pedido.",
+    ],
+  },
+  {
     version: "1.2.0",
     date: "2026-11-29",
     notes: [
