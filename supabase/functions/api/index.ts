@@ -364,6 +364,31 @@ function mapAddress(a: Record<string, unknown>) {
 }
 
 // Nome do cliente para telas e listas: razão social (ou fantasia) da pessoa jurídica; `name` é só o contato.
+// Cadastro mínimo (MVP) para vender. Mesma regra em packages/api-client/src/domain.ts (customerPendingFields).
+function customerPendingFields(c: Row, addresses: Row[]): string[] {
+  const out: string[] = [];
+  const pj = c.document_type === "cnpj";
+  const doc = String(c.document ?? "");
+  if (!(pj ? isValidCNPJ(doc) : isValidCPF(doc))) out.push(pj ? "CNPJ válido" : "CPF válido");
+  if (pj && !String(c.business_name ?? "").trim()) out.push("Razão social");
+  if (!String(c.name ?? "").trim()) out.push(pj ? "Contato" : "Nome");
+  if (String(c.phone ?? "").replace(/[^0-9]/g, "").length < 10) out.push("Telefone");
+  if (!c.preferred_payment_method) out.push("Condição de pagamento");
+  const a = addresses.find((x) => x.is_default) ?? addresses[0];
+  const missing = !a
+    ? ["rua", "número", "bairro", "cidade", "UF", "CEP"]
+    : [
+        !String(a.street ?? "").trim() && "rua",
+        !String(a.number ?? "").trim() && "número",
+        !String(a.neighborhood ?? "").trim() && "bairro",
+        !String(a.city ?? "").trim() && "cidade",
+        !String(a.state ?? "").trim() && "UF",
+        String(a.zip_code ?? "").replace(/[^0-9]/g, "").length !== 8 && "CEP",
+      ].filter(Boolean);
+  if (missing.length) out.push(`Endereço de entrega (${missing.join(", ")})`);
+  return out;
+}
+
 function customerDisplayName(c: Row): string {
   return String(c.business_name || c.trade_name || c.name || "").trim();
 }
@@ -1960,6 +1985,13 @@ app.post("/admin/customers", async (c) => {
   const isValidDoc = documentType === "cpf" ? isValidCPF(document) : isValidCNPJ(document);
   if (!isValidDoc) throw new ApiError(422, "INVALID_DOCUMENT");
   if (!name || !email || !phone || !address?.street || !address?.neighborhood) throw new ApiError(422, "MISSING_FIELDS");
+  {
+    const pending = customerPendingFields(
+      { document_type: documentType, document, business_name: businessName, name, phone, preferred_payment_method: preferredPaymentMethod },
+      [{ ...address, zip_code: address.zipCode, is_default: true }],
+    );
+    if (pending.length) throw new ApiError(422, "CUSTOMER_INCOMPLETE", `Faltam: ${pending.join("; ")}.`, { fields: pending });
+  }
   if (await documentInUse(admin.company_id, document)) throw new ApiError(422, "DOCUMENT_IN_USE");
 
   // O cliente não recebe senha do admin: a conta nasce com senha aleatória e ele define a dele em "Esqueci minha senha".
@@ -2067,6 +2099,12 @@ app.patch("/admin/customers/:id", async (c) => {
     const rep = patch.salesRepId ? await salesRepForCustomer(admin.company_id as string, patch.salesRepId) : null;
     row.sales_rep_id = rep?.id ?? null;
     row.assigned_staff_id = rep?.admin_id ?? null;
+  }
+  // Salvar o cadastro (dados de identificação) exige o cadastro mínimo completo.
+  if (["name", "document", "documentType", "businessName", "phone", "preferredPaymentMethod", "email"].some((k) => k in patch)) {
+    const { data: addrs } = await eco().from("addresses").select("*").eq("customer_id", currentCustomer.id);
+    const pending = customerPendingFields({ ...currentCustomer, ...row }, addrs ?? []);
+    if (pending.length) throw new ApiError(422, "CUSTOMER_INCOMPLETE", `Faltam: ${pending.join("; ")}.`, { fields: pending });
   }
   const { data: customer, error } = await eco()
     .from("customers")
@@ -2572,6 +2610,12 @@ async function createSalesOrder(
   const { data: customer } = await eco().from("customers").select("*").eq("id", input.customerId).eq("company_id", companyId).maybeSingle();
   if (!customer || !inPortfolio(customer, await salesPortfolio(admin))) throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Cliente fora da sua carteira.");
   if (customer.status !== "active") throw new ApiError(422, "CUSTOMER_INACTIVE", "Cliente inativo.");
+  {
+    // Cadastro mínimo: sem ele, o pedido não entra (o app já avisa ao abrir a ficha).
+    const { data: addrs } = await eco().from("addresses").select("*").eq("customer_id", customer.id);
+    const pending = customerPendingFields(customer, addrs ?? []);
+    if (pending.length) throw new ApiError(422, "CUSTOMER_INCOMPLETE", `Cadastro incompleto: ${pending.join("; ")}.`, { fields: pending });
+  }
 
   // Cliente bloqueado (título vencido sem baixa): conforme Configurações -> Força de vendas, recusa o pedido ou aceita
   // e deixa retido aguardando liberação do financeiro.

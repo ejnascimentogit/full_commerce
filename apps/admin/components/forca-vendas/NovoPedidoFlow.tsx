@@ -175,6 +175,7 @@ export function NovoPedidoFlow({
         />
       ) : step.kind === "ficha" ? (
         <FichaCliente
+          key={step.customer.id}
           customer={step.customer}
           settings={settings}
           regions={regions}

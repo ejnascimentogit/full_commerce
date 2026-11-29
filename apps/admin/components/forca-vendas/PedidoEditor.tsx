@@ -56,6 +56,7 @@ const SERVER_ERRORS: Record<string, string> = {
   BELOW_MIN_ORDER_VALUE: "Pedido abaixo do valor mínimo da loja.",
   FORBIDDEN: "Você não tem permissão para digitar pedidos.",
   CUSTOMER_BLOCKED: "Cliente bloqueado. Favor contatar o financeiro da empresa.",
+  CUSTOMER_INCOMPLETE: "Cadastro do cliente incompleto. Peça para completar em Clientes → Editar.",
 };
 
 export function newDraftId(): string {
@@ -97,6 +98,7 @@ export function PedidoEditor({
   const [tab, setTab] = useState<PedidoTab>(draft?.data.items.length ? "itens" : "cabecalho");
   const preNumber = draft?.data.preNumber;
   const [autoSave, setAutoSave] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [notSent, setNotSent] = useState<{ code: string; message: string }[] | null>(null);
   const draftId = draft?.id;
   const [lines, setLines] = useState<SalesOrderLine[]>(draft?.data.items ?? []);
   const [addressId, setAddressId] = useState<string | undefined>(draft?.data.addressId ?? defaultAddressId(customer));
@@ -218,7 +220,8 @@ export function PedidoEditor({
 
   async function send() {
     if (errorCount > 0 || !addressId || !paymentMethod) {
-      setTab("alertas");
+      // Não envia e diz claramente por quê (antes só pulava pra aba Alertas e parecia que tinha enviado).
+      setNotSent(alerts.filter((a) => a.level === "error"));
       return;
     }
     setBusy("send");
@@ -622,6 +625,42 @@ export function PedidoEditor({
           )}
         </div>
       </div>
+
+      {notSent && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6" onClick={() => setNotSent(null)}>
+          <div className="bg-white rounded-xl p-6 max-w-sm w-full" role="alertdialog" aria-label="Pedido não enviado" onClick={(e) => e.stopPropagation()}>
+            <p className="text-4xl mb-2 text-center" aria-hidden>
+              ⛔
+            </p>
+            <h3 className="text-lg font-semibold text-slate-900 text-center">Pedido NÃO enviado</h3>
+            <p className="text-sm text-slate-600 mt-1 text-center">Está salvo no aparelho{preNumber ? ` (pré-pedido ${preNumber})` : ""}. Corrija e transmita de novo:</p>
+            <ul className="mt-3 space-y-1 text-sm text-red-700">
+              {(notSent.length ? notSent : [{ code: "NO_PAYMENT", message: "Escolha o plano de pagamento e o endereço de entrega." }]).map((a, i) => (
+                <li key={`${a.code}-${i}`}>• {a.message}</li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => {
+                const first = notSent[0]?.code ?? "NO_PAYMENT";
+                setTab(
+                  ["NO_PAYMENT", "NO_ADDRESS", "PAYMENT_METHOD_DISABLED", "PLAN_CHANGE_FORBIDDEN"].includes(first)
+                    ? "cabecalho"
+                    : first === "NO_ITEMS"
+                      ? "produtos"
+                      : first.startsWith("RETURN_") || first.startsWith("PRICE") || first.startsWith("INVALID") || first === "OUT_OF_STOCK"
+                        ? "itens"
+                        : "alertas",
+                );
+                setNotSent(null);
+              }}
+              className="mt-5 w-full bg-brand-600 text-white font-medium rounded-md py-2.5"
+            >
+              Corrigir
+            </button>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <ItemSheet

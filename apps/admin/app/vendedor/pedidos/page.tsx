@@ -13,6 +13,7 @@ import { useVendedorChrome } from "@/components/vendedor/VendedorShell";
 // Motivos de recusa que o servidor devolve ao enviar a fila (mesmos códigos do Novo pedido).
 const REFUSAL: Record<string, string> = {
   PRICE_CHANGED: "preço divergente (a empresa mudou o preço)",
+  CUSTOMER_INCOMPLETE: "cadastro do cliente incompleto",
   ORDER_ITEMS_REJECTED: "itens com divergência",
   PRICE_BELOW_MIN: "desconto acima do máximo permitido",
   PRICE_ABOVE_MAX: "acréscimo acima do máximo permitido",

@@ -136,6 +136,7 @@ import {
   nextOrderStatus,
   releaseBlockReason,
   customerDisplayName,
+  customerPendingFields,
 } from "../domain";
 import { isValidDocument } from "../documents";
 import {
@@ -1259,6 +1260,7 @@ async function mockCreateSalesOrder(
     }
     const customer = findCustomerById(input.customerId);
     if (!customer) throw new Error("CUSTOMER_NOT_FOUND");
+    if (customerPendingFields(customer).length) throw new Error("CUSTOMER_INCOMPLETE");
     const address = customer.addresses.find((a) => a.id === input.addressId);
     if (!address) throw new Error("ADDRESS_NOT_FOUND");
     if (!input.items.length) throw new Error("EMPTY_ORDER");

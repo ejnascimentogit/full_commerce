@@ -31,6 +31,7 @@ export {
   customerOrderStatusLabel,
   customerDisplayName,
   customerSubtitle,
+  customerPendingFields,
   PAYMENT_METHOD_ORDER,
   PAYMENT_METHOD_LABEL,
   calculateOrderTotals,

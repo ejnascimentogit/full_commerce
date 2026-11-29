@@ -1,4 +1,5 @@
-import type { Customer, DeliveryRegion, Order, OrderItem, OrderBlockReason, OrderPaymentStatus, OrderStatus, PaymentMethod, Product, Promotion, QuoteItem } from "@ecommerce/types";
+import type { Address, Customer, DeliveryRegion, Order, OrderItem, OrderBlockReason, OrderPaymentStatus, OrderStatus, PaymentMethod, Product, Promotion, QuoteItem } from "@ecommerce/types";
+import { isValidDocument } from "./documents";
 
 // Pure business-rule functions — no React, no fetch, no storage. Shared by every
 // app (storefront, mobile, admin) so the rules from the ecommerce skill (frete
@@ -347,4 +348,35 @@ export function customerDisplayName(c: Pick<Customer, "name" | "businessName" | 
 export function customerSubtitle(c: Pick<Customer, "name" | "businessName" | "tradeName">): string {
   const main = customerDisplayName(c);
   return [c.tradeName && c.tradeName !== main ? c.tradeName : null, c.name && c.name !== main ? `Contato: ${c.name}` : null].filter(Boolean).join(" · ");
+}
+
+/**
+ * Cadastro mínimo (MVP) do cliente para vender: sem isso, a ficha avisa e não deixa iniciar pedido, e o cadastro não
+ * salva. Mesma regra no servidor (customerPendingFields em supabase/functions/api/index.ts).
+ */
+export function customerPendingFields(
+  c: Pick<Customer, "documentType" | "document" | "name" | "businessName" | "phone" | "preferredPaymentMethod"> & {
+    addresses?: Pick<Address, "street" | "number" | "neighborhood" | "city" | "state" | "zipCode" | "isDefault">[];
+  },
+): string[] {
+  const out: string[] = [];
+  const pj = c.documentType === "cnpj";
+  if (!isValidDocument(c.documentType, c.document ?? "")) out.push(pj ? "CNPJ válido" : "CPF válido");
+  if (pj && !c.businessName?.trim()) out.push("Razão social");
+  if (!c.name?.trim()) out.push(pj ? "Contato" : "Nome");
+  if ((c.phone ?? "").replace(/\D/g, "").length < 10) out.push("Telefone");
+  if (!c.preferredPaymentMethod) out.push("Condição de pagamento");
+  const addr = (c.addresses ?? []).find((a) => a.isDefault) ?? (c.addresses ?? [])[0];
+  const missing = !addr
+    ? ["rua", "número", "bairro", "cidade", "UF", "CEP"]
+    : [
+        !addr.street?.trim() && "rua",
+        !addr.number?.trim() && "número",
+        !addr.neighborhood?.trim() && "bairro",
+        !addr.city?.trim() && "cidade",
+        !addr.state?.trim() && "UF",
+        (addr.zipCode ?? "").replace(/\D/g, "").length !== 8 && "CEP",
+      ].filter(Boolean);
+  if (missing.length) out.push(`Endereço de entrega (${missing.join(", ")})`);
+  return out;
 }
