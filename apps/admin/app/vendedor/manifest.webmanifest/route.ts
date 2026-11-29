@@ -5,7 +5,9 @@ export const dynamic = "force-static";
 export function GET() {
   return Response.json(
     {
-      id: "/vendedor/",
+      // id novo (v2) quando o ícone virou o da família Full: em alguns Android o Chrome ficava com o app antigo marcado
+      // como "já instalado" sem ele existir no aparelho, e não deixava instalar de novo. Com outro id, instala como novo.
+      id: "/vendedor/?app=vendas-v2",
       name: "Vendas — app do vendedor",
       short_name: "Vendas",
       description: "Pedidos, clientes e produtos para o vendedor.",
