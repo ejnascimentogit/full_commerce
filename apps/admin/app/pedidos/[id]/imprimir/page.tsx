@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
-import { apiClient, formatItemQuantity, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import { apiClient, formatItemQuantity, PAYMENT_METHOD_LABEL, customerDisplayName } from "@ecommerce/api-client";
 import type { Customer, DeliveryRegion, Order, Product } from "@ecommerce/types";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 
@@ -53,7 +53,7 @@ export default function ImprimirPedidoPage({ params }: { params: Promise<{ id: s
       <h1 className="text-xl font-bold text-slate-900">Separação — {order.orderNumber}</h1>
       <p className="text-sm text-slate-600">Feito em {new Date(order.createdAt).toLocaleDateString("pt-BR")}</p>
       <p className="text-sm text-slate-600 mb-6">
-        <span className="font-semibold">Cliente:</span> {customer?.name ?? "—"}
+        <span className="font-semibold">Cliente:</span> {customer ? customerDisplayName(customer) : "—"}
       </p>
 
       <table className="w-full text-sm border-collapse mb-8 table-fixed">

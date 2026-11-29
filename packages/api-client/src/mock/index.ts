@@ -135,6 +135,7 @@ import {
   initialOrderState,
   nextOrderStatus,
   releaseBlockReason,
+  customerDisplayName,
 } from "../domain";
 import { isValidDocument } from "../documents";
 import {
@@ -899,7 +900,7 @@ export const mockApiClient: ApiClient = {
       .filter((r) => !query?.customerId || r.customerId === query.customerId)
       .filter((r) => status === "all" || (status === "paid" ? r.paid : status === "overdue" ? !r.paid && r.dueDate < today : !r.paid))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-      .map((r) => ({ ...r, customerName: customers.get(r.customerId)?.businessName || customers.get(r.customerId)?.name }));
+      .map((r) => ({ ...r, customerName: customerDisplayName(customers.get(r.customerId)) }));
   },
 
   async createReceivable(input: ReceivableInput): Promise<Receivable> {
@@ -964,7 +965,7 @@ export const mockApiClient: ApiClient = {
       .slice(0, 150)
       .map((o) => {
         const c = customers.get(o.customerId);
-        return { ...o, customerName: c?.businessName || c?.name };
+        return { ...o, customerName: customerDisplayName(c) || undefined };
       });
   },
 
@@ -1091,7 +1092,7 @@ export const mockApiClient: ApiClient = {
       .map((o) => {
         const c = customers.get(o.customerId);
         const finance = receivablesSummary(listReceivablesStore().filter((r) => r.customerId === o.customerId), today);
-        return { ...o, customerName: c?.businessName || c?.name, finance };
+        return { ...o, customerName: customerDisplayName(c) || undefined, finance };
       });
   },
 
@@ -1316,7 +1317,7 @@ async function mockCreateSalesOrder(
         id,
         status: "pending",
         customerId: customer.id,
-        customerName: customer.businessName || customer.name,
+        customerName: customerDisplayName(customer),
         sellerAdminId: admin.id,
         sellerName: admin.name,
         total: totals.total,

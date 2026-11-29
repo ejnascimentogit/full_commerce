@@ -11,8 +11,7 @@ import {
   receivableSituation,
   receivablesSummary,
   todayInSaoPaulo,
-  userCan,
-} from "@ecommerce/api-client";
+  userCan, customerDisplayName } from "@ecommerce/api-client";
 import { AdminShell } from "@/components/AdminShell";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { money } from "@/lib/whatsapp";
@@ -71,7 +70,7 @@ export default function ContasAReceberPage() {
     if (!user || !canEdit) return;
     apiClient
       .getAdminCustomers()
-      .then((c) => setCustomers((c ?? []).sort((a, b) => (a.businessName || a.name).localeCompare(b.businessName || b.name))))
+      .then((c) => setCustomers((c ?? []).sort((a, b) => customerDisplayName(a).localeCompare(customerDisplayName(b)))))
       .catch(() => setCustomers([]));
   }, [user, canEdit]);
 
@@ -312,7 +311,7 @@ export default function ContasAReceberPage() {
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.code ? `${customerNumber(c.code)} · ` : ""}
-                    {c.businessName || c.name}
+                    {customerDisplayName(c)}
                   </option>
                 ))}
               </select>

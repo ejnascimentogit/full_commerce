@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiClient, customerNumber, findByDocument, formatDocument, formatPhone, isValidDocument, lookupCep, onlyDigits, PAYMENT_METHOD_LABEL, PAYMENT_METHOD_ORDER, userCan } from "@ecommerce/api-client";
+import { apiClient, customerNumber, findByDocument, formatDocument, formatPhone, isValidDocument, lookupCep, onlyDigits, PAYMENT_METHOD_LABEL, PAYMENT_METHOD_ORDER, userCan, customerDisplayName } from "@ecommerce/api-client";
 import type { AdminUser, Customer, DeliveryRegion, DocumentType, SalesPerson } from "@ecommerce/types";
 import { SalesRepField } from "@/components/SalesRepField";
 import { AdminShell } from "@/components/AdminShell";
@@ -803,7 +803,7 @@ function NewCustomerModal({
             {documentComplete && !documentValid && <p className="text-red-600 text-xs mt-1">{documentType.toUpperCase()} inválido.</p>}
             {duplicate && (
               <p className="text-red-700 bg-red-50 border border-red-200 rounded-md text-xs mt-1 px-2 py-1.5" role="alert">
-                ⚠ Este {documentType.toUpperCase()} já está cadastrado: <strong>{duplicate.businessName || duplicate.name}</strong> (código {customerNumber(duplicate.code)}). Não é possível cadastrar de novo.
+                ⚠ Este {documentType.toUpperCase()} já está cadastrado: <strong>{customerDisplayName(duplicate)}</strong> (código {customerNumber(duplicate.code)}). Não é possível cadastrar de novo.
               </p>
             )}
           </div>

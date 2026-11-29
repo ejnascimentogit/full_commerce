@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiClient } from "@ecommerce/api-client";
+import { apiClient, customerDisplayName } from "@ecommerce/api-client";
 import type { Customer } from "@ecommerce/types";
 import {
   WHATSAPP_WINDOW_NAME,
@@ -85,7 +85,7 @@ export function WhatsappPanel({
     <div className="bg-green-50/60 border border-green-200 rounded-lg p-3 text-left">
       <div className="flex items-center justify-between mb-2">
         <span className="text-sm font-medium text-slate-800">
-          Mensagem para {customer?.name ?? "o cliente"}
+          Mensagem para {customer ? `${customer.name}${customerDisplayName(customer) !== customer.name ? ` (${customerDisplayName(customer)})` : ""}` : "o cliente"}
           {customer?.phone && <span className="font-normal text-slate-500"> | {customer.phone}</span>}
         </span>
         <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-800">

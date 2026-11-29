@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import type { Customer, CustomerFinance, DeliveryRegion, Order, StoreSettings } from "@ecommerce/types";
-import { daysBetween, RECEIVABLE_SITUATION_LABEL, receivableSituation, todayInSaoPaulo, customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
+import { daysBetween, RECEIVABLE_SITUATION_LABEL, receivableSituation, todayInSaoPaulo, customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, ORDER_BLOCK_REASON_LABEL, formatItemQuantity, PAYMENT_METHOD_LABEL, customerDisplayName, customerSubtitle } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
+import { OrderTimeline } from "./OrderTimeline";
 import { Card, daysSince, Field, planLabel, shortDate, Tabs } from "./shared";
 import { useSalesApi } from "./sales-api-context";
 
@@ -27,6 +28,7 @@ export function FichaCliente({
 }) {
   const [tab, setTab] = useState<FichaTab>("cadastro");
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const [finance, setFinance] = useState<CustomerFinance | null | undefined>(undefined);
   const [blockedPopup, setBlockedPopup] = useState(false);
   const api = useSalesApi();
@@ -70,8 +72,8 @@ export function FichaCliente({
       </button>
       <div className="bg-white border border-slate-200 rounded-lg p-4 mb-4">
         {customer.code && <p className="text-xs font-mono text-slate-500">Cliente {customerNumber(customer.code)}</p>}
-        <h2 className="text-lg font-semibold text-slate-900">{customer.name}</h2>
-        {customer.businessName && <p className="text-sm text-slate-500">{customer.businessName}</p>}
+        <h2 className="text-lg font-semibold text-slate-900">{customerDisplayName(customer)}</h2>
+        {customerSubtitle(customer) && <p className="text-sm text-slate-500">{customerSubtitle(customer)}</p>}
         <div className="flex flex-wrap gap-2 mt-2 text-xs">
           <span className={`px-2 py-0.5 rounded-full ${customer.status === "active" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
             {customer.status === "active" ? "Ativo" : "Inativo"}
@@ -97,7 +99,7 @@ export function FichaCliente({
             badge: finance?.summary.overdueCount || finance?.summary.openCount || 0,
             badgeTone: finance?.summary.overdueCount ? "error" : "neutral",
           },
-          { id: "historico", label: "Histórico", badge: orders?.length ?? 0, badgeTone: "neutral" },
+          { id: "historico", label: "Pedidos", badge: orders?.length ?? 0, badgeTone: "neutral" },
         ]}
         active={tab}
         onChange={setTab}
@@ -277,17 +279,53 @@ export function FichaCliente({
             </Card>
           ) : (
             <ul className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
-              {orders.map((o) => (
-                <li key={o.id} className="px-4 py-2.5 flex items-center gap-3 text-sm">
-                  <span className="font-medium text-slate-900 w-24 shrink-0">{o.orderNumber}</span>
-                  <span className="text-slate-500 flex-1">
-                    {shortDate(o.createdAt)} · {o.items.length} {o.items.length === 1 ? "item" : "itens"}
-                    {o.origin === "painel" && o.sellerName ? ` · ${o.sellerName}` : ""}
-                  </span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 hidden sm:inline">{ORDER_STATUS_LABEL[o.status]}</span>
-                  <span className="text-slate-900">{money(o.total)}</span>
-                </li>
-              ))}
+              {orders.map((o) => {
+                const expanded = openOrderId === o.id;
+                return (
+                  <li key={o.id} className="text-sm">
+                    <button
+                      type="button"
+                      onClick={() => setOpenOrderId(expanded ? null : o.id)}
+                      aria-expanded={expanded}
+                      className="w-full text-left px-4 py-2.5 flex items-center gap-3"
+                    >
+                      <span className="font-medium text-slate-900 w-24 shrink-0">{o.orderNumber}</span>
+                      <span className="text-slate-500 flex-1 min-w-0">
+                        {shortDate(o.createdAt)} · {o.items.length} {o.items.length === 1 ? "item" : "itens"}
+                        {o.origin === "painel" && o.sellerName ? ` · ${o.sellerName}` : ""}
+                        <span className="block text-xs text-brand-700">{expanded ? "▾ ocultar" : "▸ ver itens e linha do tempo"}</span>
+                      </span>
+                      <span className="text-right shrink-0">
+                        <span className="block text-slate-900">{money(o.total)}</span>
+                        <span className={`inline-block text-[11px] px-2 py-0.5 rounded-full mt-0.5 ${o.status === "BLOCKED" ? "bg-red-600 text-white" : "bg-brand-50 text-brand-700"}`}>
+                          {ORDER_STATUS_LABEL[o.status]}
+                        </span>
+                      </span>
+                    </button>
+                    {expanded && (
+                      <div className="px-4 pb-3 space-y-3">
+                        {o.status === "BLOCKED" && (
+                          <p className="text-xs bg-red-50 text-red-800 rounded-md px-2 py-1.5">
+                            Bloqueado: {(o.blockReasons ?? []).map((r) => ORDER_BLOCK_REASON_LABEL[r]).join(", ") || "em análise"}
+                            {o.financialNote ? ` · Observação do financeiro: ${o.financialNote}` : ""}
+                          </p>
+                        )}
+                        <ul className="text-xs text-slate-600 space-y-0.5">
+                          {o.items.map((i) => (
+                            <li key={i.productId} className="flex justify-between gap-2">
+                              <span className="truncate">
+                                {i.name} · {formatItemQuantity(i)}
+                              </span>
+                              <span className="shrink-0">{money(i.finalSubtotal ?? i.estimatedSubtotal)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <OrderTimeline order={o} />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </>

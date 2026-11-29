@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiClient, formatPhone, userCan } from "@ecommerce/api-client";
+import { apiClient, formatPhone, userCan, customerDisplayName } from "@ecommerce/api-client";
 import type { Activity, ActivityClient, ActivityColumn, ActivityOutcome, ActivityPriority, AdminUser, Customer, StaffSector } from "@ecommerce/types";
 import { AdminShell } from "@/components/AdminShell";
 import { useAdminAuth } from "@/lib/admin-auth-context";
@@ -397,7 +397,7 @@ function CreateActivityModal({
       let resolvedClientId = clientId;
       if (mode === "existing" && !clientId && customerId) {
         const customer = customers.find((c) => c.id === customerId);
-        const created = await apiClient.createActivityClient({ customerId, name: customer?.name ?? "Cliente", phone: customer?.phone });
+        const created = await apiClient.createActivityClient({ customerId, name: customer ? customerDisplayName(customer) : "Cliente", phone: customer?.phone });
         resolvedClientId = created.id;
       } else if (mode === "lead") {
         if (!leadName.trim()) {

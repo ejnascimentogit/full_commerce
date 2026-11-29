@@ -333,3 +333,18 @@ export function customerOrderStatusLabel(order: Pick<Order, "status" | "blockRea
   if (order.status === "BLOCKED" && (order.blockReasons ?? []).length === 1 && order.blockReasons![0] === "pagamento") return "Aguardando pagamento";
   return CUSTOMER_ORDER_STATUS_LABEL[order.status];
 }
+
+/**
+ * Nome do cliente para mostrar em telas e listas: pessoa jurídica = RAZÃO SOCIAL (ou a fantasia, se faltar);
+ * `name` é só o contato (comprador, gerente da loja). Pessoa física = o nome.
+ */
+export function customerDisplayName(c: Pick<Customer, "name" | "businessName" | "tradeName"> | null | undefined): string {
+  if (!c) return "";
+  return c.businessName?.trim() || c.tradeName?.trim() || c.name;
+}
+
+/** Linha de apoio: fantasia e contato (o que não é o nome principal). */
+export function customerSubtitle(c: Pick<Customer, "name" | "businessName" | "tradeName">): string {
+  const main = customerDisplayName(c);
+  return [c.tradeName && c.tradeName !== main ? c.tradeName : null, c.name && c.name !== main ? `Contato: ${c.name}` : null].filter(Boolean).join(" · ");
+}

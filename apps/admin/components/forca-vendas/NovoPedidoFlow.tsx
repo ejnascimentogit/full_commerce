@@ -10,7 +10,7 @@ import type {
   SalesProduct,
   StoreSettings,
 } from "@ecommerce/types";
-import { isOrderAuthorization, userCan, type QueuedResult } from "@ecommerce/api-client";
+import { isOrderAuthorization, userCan, type QueuedResult, customerDisplayName } from "@ecommerce/api-client";
 import { useSalesApi } from "./sales-api-context";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { money } from "@/lib/whatsapp";
@@ -179,7 +179,7 @@ export function NovoPedidoFlow({
           </p>
           <h2 className="text-lg font-semibold text-slate-900">Pedido aguardando autorização do comercial</h2>
           <p className="text-sm text-slate-600 mt-1">
-            {step.customer.name} · {money(step.order.total)}. Tem preço fora da faixa ou diferente do preço da empresa: o supervisor ou o
+            {customerDisplayName(step.customer)} · {money(step.order.total)}. Tem preço fora da faixa ou diferente do preço da empresa: o supervisor ou o
             gerente vai autorizar ou não. A resposta aparece na aba Pedidos.
           </p>
           <ul className="text-xs text-left text-amber-800 bg-amber-50 rounded-md p-3 mt-3 space-y-1">
@@ -226,8 +226,8 @@ export function NovoPedidoFlow({
           </h2>
           <p className="text-sm text-slate-500 mt-1">
             {step.order.queued
-              ? `${step.customer.name} · ${money(step.order.total)}. Sem internet agora: ele vai sozinho quando o sinal voltar.`
-              : `${step.customer.name} · ${step.order.items.length} ${step.order.items.length === 1 ? "item" : "itens"} · ${money(step.order.total)}`}
+              ? `${customerDisplayName(step.customer)} · ${money(step.order.total)}. Sem internet agora: ele vai sozinho quando o sinal voltar.`
+              : `${customerDisplayName(step.customer)} · ${step.order.items.length} ${step.order.items.length === 1 ? "item" : "itens"} · ${money(step.order.total)}`}
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center mt-5">
             <Link
