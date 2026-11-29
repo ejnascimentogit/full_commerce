@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { PasswordField } from "@/components/PasswordField";
 import { useStoreBrand } from "@/lib/use-store-brand";
+import { InstallButton } from "@/components/vendedor/InstallButton";
 
 // Login do app do vendedor: mesma conta do painel (e-mail e senha criados em Configurações -> Equipe), mas fica dentro
 // do app instalado e, ao entrar, vai direto para a Início. Visual da família Full: fundo navy, ícone do app (F com a
@@ -78,6 +79,7 @@ export default function VendedorEntrarPage() {
         </form>
         <p className="text-xs text-slate-500 mt-4 text-center">Use o mesmo e-mail e senha do painel. Esqueceu? Fale com o administrador.</p>
       </div>
+      <InstallButton />
       <p className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] text-[11px] uppercase tracking-[.08em] text-white/45">Família Full</p>
     </div>
   );
