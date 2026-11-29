@@ -11,7 +11,7 @@ import type {
   SalesProduct,
   StoreSettings,
 } from "@ecommerce/types";
-import { isOrderAuthorization, userCan, type QueuedResult, customerDisplayName } from "@ecommerce/api-client";
+import { isOrderAuthorization, userCan, type QueuedResult, customerDisplayName, customerPendingFields } from "@ecommerce/api-client";
 import { useSalesApi } from "./sales-api-context";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { money } from "@/lib/whatsapp";
@@ -70,7 +70,10 @@ export function NovoPedidoFlow({
     ])
       .then(([c, d, s]) => {
         setCustomers(c ?? []);
-        setDrafts(d ?? []);
+        // Pré-pedido sem item nenhum (o vendedor saiu sem digitar nada) não fica em "Pedidos em digitação".
+        const empty = (d ?? []).filter((x) => x.data.items.length === 0 && x.id !== initialDraftId);
+        for (const x of empty) api.deleteOrderDraft(x.id).catch(() => undefined);
+        setDrafts((d ?? []).filter((x) => !empty.includes(x)));
         setSettings(s);
       })
       .catch(() => setLoadError(true))
@@ -109,7 +112,20 @@ export function NovoPedidoFlow({
 
   // Iniciar pedido: o pedido nasce como rascunho com pré-numeração e fica salvo; atualizar a página ou fechar o app
   // reabre do mesmo ponto (o endereço da página guarda o rascunho aberto).
+  // Cadastro incompleto nunca abre pedido (nem rascunho antigo): vai para a ficha, que mostra o que falta.
+  function openOrder(customer: Customer, draft: OrderDraft, financeBlocked?: boolean) {
+    if (customerPendingFields(customer).length) {
+      setStep({ kind: "ficha", customer });
+      return;
+    }
+    setStep({ kind: "pedido", customer, draft, financeBlocked });
+  }
+
   async function startOrder(customer: Customer, financeBlocked?: boolean) {
+    if (customerPendingFields(customer).length) {
+      setStep({ kind: "ficha", customer });
+      return;
+    }
     const id = newDraftId();
     const data: OrderDraftData = { items: [], preNumber: user ? nextPreNumber(user.id) : undefined };
     let draft: OrderDraft = { id, customerId: customer.id, data, updatedAt: new Date().toISOString() };
@@ -138,7 +154,7 @@ export function NovoPedidoFlow({
     if (!initialDraftId || step.kind !== "clientes") return;
     const draft = drafts.find((d) => d.id === initialDraftId);
     const customer = draft && customers.find((c) => c.id === draft.customerId);
-    if (draft && customer) setStep({ kind: "pedido", customer, draft, financeBlocked: customer.financeBlocked });
+    if (draft && customer) openOrder(customer, draft, customer.financeBlocked);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao carregar a carteira e os rascunhos
   }, [drafts, customers, initialDraftId]);
 
@@ -169,7 +185,7 @@ export function NovoPedidoFlow({
           onPick={(customer) => setStep({ kind: "ficha", customer })}
           onResumeDraft={(draft) => {
             const customer = customers.find((c) => c.id === draft.customerId);
-            if (customer) setStep({ kind: "pedido", customer, draft, financeBlocked: customer.financeBlocked });
+            if (customer) openOrder(customer, draft, customer.financeBlocked);
           }}
           onDeleteDraft={deleteDraft}
         />

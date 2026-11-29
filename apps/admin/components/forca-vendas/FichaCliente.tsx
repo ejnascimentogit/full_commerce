@@ -358,7 +358,7 @@ export function FichaCliente({
               📝
             </p>
             <h3 className="text-lg font-semibold text-slate-900 text-center">Cadastro incompleto</h3>
-            <p className="text-sm text-slate-600 mt-2 text-center">Para iniciar pedido, o cadastro precisa de:</p>
+            <p className="text-sm text-slate-600 mt-2 text-center">O pedido não será iniciado até completar o cadastro. Está faltando:</p>
             <ul className="mt-3 space-y-1 text-sm text-red-700">
               {pending.map((p) => (
                 <li key={p}>• {p}</li>

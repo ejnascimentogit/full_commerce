@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Customer, OrderDraft } from "@ecommerce/types";
-import { customerNumber, onlyDigits, customerDisplayName, customerSubtitle } from "@ecommerce/api-client";
+import { customerNumber, onlyDigits, customerDisplayName, customerSubtitle, customerPendingFields } from "@ecommerce/api-client";
 import { planLabel, shortDate } from "./shared";
 
 // Passo 1: carteira do vendedor. Rascunhos em aberto aparecem primeiro (continuar de onde parou, de qualquer aparelho).
@@ -55,6 +55,9 @@ export function ClientePicker({
                     </p>
                     {(d.data.returnIssues?.length || d.data.returnMessage) && (
                       <p className="text-xs text-red-700">Voltou da empresa: corrigir e transmitir</p>
+                    )}
+                    {customer && customerPendingFields(customer).length > 0 && (
+                      <p className="text-xs text-red-700">⚠ Cadastro do cliente incompleto: não dá para continuar até completar</p>
                     )}
                     <p className="text-xs text-slate-500">
                       {d.data.preNumber ? `Pré-pedido ${d.data.preNumber} · ` : ""}
@@ -111,6 +114,9 @@ export function ClientePicker({
                     <span className="flex-1 min-w-0">
                       <span className="block text-sm font-medium text-slate-900 truncate">{customerDisplayName(c)}</span>
                       {customerSubtitle(c) && <span className="block text-xs text-slate-500 truncate">{customerSubtitle(c)}</span>}
+                      {c.status === "active" && customerPendingFields(c).length > 0 && (
+                        <span className="block text-xs text-amber-800">⚠ Cadastro incompleto</span>
+                      )}
                       <span className="block text-xs text-slate-400 truncate">
                         {address ? `${address.neighborhood} · ${address.city}` : "Sem endereço"} · {planLabel(c.preferredPaymentMethod)}
                       </span>
