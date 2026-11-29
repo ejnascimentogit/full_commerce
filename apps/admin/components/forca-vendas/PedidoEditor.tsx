@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductThumb } from "./ProductThumb";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AdminUser, Customer, Order, OrderDraft, OrderIssue, PaymentMethod, SalesOrderLine, SalesProduct, StoreSettings } from "@ecommerce/types";
 import {
@@ -448,6 +449,7 @@ export function PedidoEditor({
                 return (
                   <li key={p.id}>
                     <button type="button" onClick={() => setEditing(p)} className="w-full text-left px-4 py-3 hover:bg-slate-50 flex items-center gap-3">
+                      <ProductThumb src={p.photos[0]} />
                       <span className="flex-1 min-w-0">
                         <span className="block text-sm font-medium text-slate-900 truncate">{p.name}</span>
                         <span className="block text-xs text-slate-500">
