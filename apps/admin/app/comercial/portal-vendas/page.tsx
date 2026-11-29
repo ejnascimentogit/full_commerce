@@ -6,11 +6,13 @@ import { userCan } from "@ecommerce/api-client";
 import { AdminShell } from "@/components/AdminShell";
 import { AutorizacaoTab } from "@/components/portal/AutorizacaoTab";
 import { GestaoVendasTab } from "@/components/portal/GestaoVendasTab";
+import { AppVendedorTab } from "@/components/portal/AppVendedorTab";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 
-// Comercial -> Portal de vendas: Autorização (bloqueio comercial de preço) e Gestão de vendas (vendas e rankings).
+// Comercial -> Portal de vendas: Autorização (bloqueio comercial de preço), Gestão de vendas (vendas e rankings) e App do
+// vendedor (link, QR Code e versões).
 // A liberação financeira fica no Financeiro (separação de funções: quem autoriza preço não libera crédito).
-type Aba = "autorizacao" | "gestao";
+type Aba = "autorizacao" | "gestao" | "app";
 
 function PortalInner() {
   const { user } = useAdminAuth();
@@ -21,6 +23,8 @@ function PortalInner() {
   const tabs: [Aba, string, boolean][] = [
     ["autorizacao", "Autorização", canAuthorize],
     ["gestao", "Gestão de vendas", canSee],
+    // Link do app do vendedor (QR Code, WhatsApp) e versões: quem digita pedido ou gerencia a equipe.
+    ["app", "App do vendedor", canSee || userCan(user, "pedidos.criar")],
   ];
   const allowed = tabs.filter(([, , ok]) => ok);
   const requested = params.get("aba") as Aba | null;
@@ -49,6 +53,8 @@ function PortalInner() {
         <p className="text-sm text-slate-500">Você não tem acesso ao Portal de vendas.</p>
       ) : aba === "autorizacao" ? (
         <AutorizacaoTab />
+      ) : aba === "app" ? (
+        <AppVendedorTab />
       ) : (
         <GestaoVendasTab />
       )}
