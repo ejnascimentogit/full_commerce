@@ -102,6 +102,7 @@ function PedidosInner() {
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(params.get("pedido"));
   const [timelineOpen, setTimelineOpen] = useState(false);
+  const [itemsOpen, setItemsOpen] = useState(false);
   const [returnId, setReturnId] = useState<string | null>(null);
   const [authorizations, setAuthorizations] = useState<OrderAuthorization[]>([]);
   // Código do cliente (ex.: 1004) por id, pra mostrar na linha e buscar por ele.
@@ -314,6 +315,7 @@ function PedidosInner() {
                 // Toca no pedido -> abre o resumo do pedido (itens, totais, situação). A ficha do cliente só pelo botão do resumo.
                 onClick={() => {
                   setTimelineOpen(false);
+                  setItemsOpen(false);
                   setOpenId(o.id);
                 }}
                 className="full-stripe w-full text-left px-4 py-3 flex items-center gap-3 active:bg-slate-50"
@@ -513,7 +515,20 @@ function PedidosInner() {
                 )}
               </div>
             )}
-            <ul className="mt-4 divide-y divide-slate-100 border-y border-slate-100">
+            {/* Itens fechados: o resumo mostra só os dados básicos; a lista abre quando o vendedor pede. */}
+            <button
+              type="button"
+              onClick={() => setItemsOpen(!itemsOpen)}
+              aria-expanded={itemsOpen}
+              className="mt-4 w-full flex items-center justify-between gap-2 border-y border-slate-100 py-2.5 text-sm"
+            >
+              <span className="font-medium text-slate-900">
+                {itemsOpen ? "▾" : "▸"} Itens <span className="text-slate-500 font-normal">({open.items.length})</span>
+              </span>
+              <span className="text-xs text-[var(--full-ink)] font-semibold">{itemsOpen ? "Ocultar" : "Ver itens"}</span>
+            </button>
+            {itemsOpen && (
+            <ul className="divide-y divide-slate-100 border-b border-slate-100">
               {open.items.map((i) => (
                 <li key={i.productId} className="py-2.5 flex gap-3 text-sm">
                   <span className="flex-1 min-w-0">
@@ -527,6 +542,7 @@ function PedidosInner() {
                 </li>
               ))}
             </ul>
+            )}
             <dl className="mt-3 space-y-1 text-sm">
               <div className="flex justify-between">
                 <dt className="text-slate-500">Frete</dt>
