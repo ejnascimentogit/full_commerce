@@ -31,6 +31,7 @@ import type {
   SalesPerson,
   SalesPersonInput,
   SalesGoal,
+  SalesMe,
   SalesRole,
   FinancialHoldOrder,
   OrderDraftData,
@@ -320,6 +321,8 @@ export interface ApiClient {
   getSalesOrders(): Promise<SalesOrder[]>;
   /** App do vendedor: meta do mês atual de quem está logado (null = sem cadastro ou sem meta). */
   getSalesGoal(): Promise<SalesGoal | null>;
+  /** App do vendedor: cadastro de quem está logado na Área de vendas (cargo), ou null. */
+  getSalesMe(): Promise<SalesMe | null>;
   /** Sincronização completa do app do vendedor (carteira, produtos, pedidos, financeiro e histórico de cada cliente). */
   getSalesSync(): Promise<SalesSnapshot>;
   /** Aba Financeiro da ficha: títulos do cliente, resumo (em aberto/vencido/bloqueado) e a regra de cliente bloqueado. */

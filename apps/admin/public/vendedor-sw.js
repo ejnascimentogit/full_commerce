@@ -5,8 +5,8 @@
 // - Telas (/vendedor/...): tenta a rede primeiro (sempre a versão mais nova); sem rede, abre a última guardada.
 // - Arquivos /_next/static/: têm hash no nome (nunca mudam), então vêm do cache se já tiver.
 // - Chamadas à API (outro domínio) e o resto: passam direto, sem cache.
-const CACHE = "vendedor-v3";
-const PAGES = ["/vendedor/inicio", "/vendedor/pedidos", "/vendedor/mais", "/vendedor/clientes", "/vendedor/produtos", "/vendedor/entrar"];
+const CACHE = "vendedor-v4";
+const PAGES = ["/vendedor/inicio", "/vendedor/pedidos", "/vendedor/mais", "/vendedor/autorizar", "/vendedor/clientes", "/vendedor/produtos", "/vendedor/entrar"];
 const FALLBACK_PAGE = "/vendedor/inicio";
 const EXTRA = ["/vendedor/manifest.webmanifest", "/vendedor-icon-192.png", "/vendedor-icon-512.png", "/vendedor-icon-maskable-512.png", "/vendedor-apple-touch-icon.png"];
 

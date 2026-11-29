@@ -11,6 +11,7 @@ import type {
   SalesPerson,
   SalesPersonInput,
   SalesGoal,
+  SalesMe,
   SalesRole,
   FinancialHoldOrder,
   OrderDraftData,
@@ -350,6 +351,7 @@ function createRestApiClient(baseUrl: string): ApiClient {
     saveSalesGoals: (month: string, goals: Array<Omit<SalesGoal, "month">>) =>
       request<SalesGoal[]>("/api/admin/sales-goals", { method: "PUT", body: JSON.stringify({ month, goals }), tokenKey: ADMIN_TOKEN_KEY }),
     getSalesGoal: () => request<SalesGoal | null>("/api/admin/sales/goal", { tokenKey: ADMIN_TOKEN_KEY }),
+    getSalesMe: () => request<SalesMe | null>("/api/admin/sales/me", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesAuthorizations: () => request<OrderAuthorization[]>("/api/admin/sales/authorizations", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesCustomerOrders: (customerId: string) =>
       request<Order[]>(`/api/admin/sales/customers/${customerId}/orders`, { tokenKey: ADMIN_TOKEN_KEY }),

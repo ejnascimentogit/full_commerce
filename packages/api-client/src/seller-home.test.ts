@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactMoney, goalProgress, sellerAppFeatures, sellerHomeSummary, weekSeries } from "./seller-home";
+import { compactMoney, goalProgress, leaderModeOn, sellerAppFeatures, sellerHomeSummary, weekSeries } from "./seller-home";
 
 // 2026-11-27 é sexta. 15h em São Paulo = 18h UTC.
 const NOW = new Date("2026-11-27T18:00:00Z");
@@ -7,7 +7,16 @@ const o = (customerId: string, total: number, createdAt: string, status = "RELEA
 
 describe("sellerAppFeatures", () => {
   it("tudo desligado quando a empresa não configurou", () => {
-    expect(sellerAppFeatures(null)).toEqual({ goals: false, commission: false, currentAccount: false, messages: false });
+    expect(sellerAppFeatures(null)).toEqual({
+      goals: false,
+      commission: false,
+      currentAccount: false,
+      messages: false,
+      supervisorMode: false,
+      managerMode: false,
+      leaderSellView: false,
+      orderOnBehalf: false,
+    });
     expect(sellerAppFeatures({ sellerApp: { goals: true } as never }).goals).toBe(true);
   });
 });
@@ -86,5 +95,17 @@ describe("compactMoney", () => {
     expect(compactMoney(2850)).toMatch(/2,9\s?mil/);
     expect(compactMoney(357232)).toMatch(/357,2\s?mil/);
     expect(compactMoney(640)).toBe("640");
+  });
+});
+
+describe("leaderModeOn", () => {
+  const f = { ...sellerAppFeatures(null), supervisorMode: true };
+  it("só liga com cargo, chave da empresa e permissão de autorizar", () => {
+    expect(leaderModeOn(f, { role: "supervisor" }, true)).toBe(true);
+    expect(leaderModeOn(f, { role: "supervisor" }, false)).toBe(false);
+    expect(leaderModeOn(f, { role: "gerente" }, true)).toBe(false);
+    expect(leaderModeOn({ ...f, managerMode: true }, { role: "gerente" }, true)).toBe(true);
+    expect(leaderModeOn(f, { role: "vendedor" }, true)).toBe(false);
+    expect(leaderModeOn(f, null, true)).toBe(false);
   });
 });

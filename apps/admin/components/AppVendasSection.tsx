@@ -13,6 +13,25 @@ const ITEMS: { key: keyof SellerAppFeatures; label: string; hint: string; ready:
   { key: "commission", label: "Comissão prevista", hint: "Regra de comissão ainda a definir.", ready: false },
   { key: "currentAccount", label: "Saldo de conta corrente (flex)", hint: "Saldo de desconto/acréscimo do vendedor. Regra ainda a definir.", ready: false },
   { key: "messages", label: "Mensagens para a equipe", hint: "Recados da empresa lidos no app. Ainda a definir.", ready: false },
+  {
+    key: "supervisorMode",
+    label: "Modo supervisor no app",
+    hint: "Quem é supervisor na Área de vendas e tem a permissão \"Autorizar preço\" ganha a aba Autorizar no app: aprova ou recusa preço fora da faixa pelo celular.",
+    ready: true,
+  },
+  { key: "managerMode", label: "Modo gerente no app", hint: "O mesmo do supervisor, para quem é gerente (vê a equipe inteira abaixo dele).", ready: true },
+  {
+    key: "leaderSellView",
+    label: "Supervisor/gerente alterna \"minha equipe\" e \"minhas vendas\"",
+    hint: "Para quem também vende. Chega junto com a aba Equipe.",
+    ready: false,
+  },
+  {
+    key: "orderOnBehalf",
+    label: "Supervisor/gerente digita pedido no nome do vendedor",
+    hint: "O pedido sai no nome do vendedor do cliente, com o supervisor registrado como quem digitou.",
+    ready: false,
+  },
 ];
 
 export function AppVendasSection() {

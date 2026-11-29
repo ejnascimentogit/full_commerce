@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { apiClient, createOfflineSalesApi, userCan, type OfflineSales, type OfflineState } from "@ecommerce/api-client";
+import { apiClient, createOfflineSalesApi, leaderModeOn, sellerAppFeatures, userCan, type OfflineSales, type OfflineState } from "@ecommerce/api-client";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { useStoreBrand } from "@/lib/use-store-brand";
 import { indexedDbStore } from "@/lib/idb-store";
@@ -59,7 +59,16 @@ const TABS = [
   },
 ];
 
+// Aba extra do modo supervisor/gerente, entre Clientes e Pedidos.
+const AUTHORIZE_TAB = {
+  href: "/vendedor/autorizar",
+  label: "Autorizar",
+  icon: "M9 12l2 2 4-4M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3Z",
+  match: (p: string) => p.startsWith("/vendedor/autorizar"),
+};
+
 const TITLES: Record<string, string> = {
+  "/vendedor/autorizar": "Autorizar preço",
   "/vendedor/clientes": "Clientes",
   "/vendedor/pedidos": "Pedidos",
   "/vendedor/produtos": "Produtos",
@@ -107,6 +116,20 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
       window.clearInterval(timer);
     };
   }, [offline]);
+
+  // Modo supervisor/gerente: cargo na Área de vendas + chave da empresa (Configurações -> App de vendas) + permissão de
+  // autorizar preço. Ligado, a barra de baixo ganha a aba Autorizar. Lê do que o aparelho guardou (funciona sem internet).
+  const [leader, setLeader] = useState(false);
+  useEffect(() => {
+    if (!offline || !user) return;
+    let alive = true;
+    Promise.all([offline.api.getStoreSettings().catch(() => null), offline.api.getSalesMe().catch(() => null)]).then(([settings, me]) => {
+      if (alive) setLeader(leaderModeOn(sellerAppFeatures(settings), me, userCan(user, "pedidos.autorizar")));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [offline, user, dataVersion, offlineState?.lastFullSyncAt]);
 
   // Service worker só do app (escopo /vendedor/): guarda as telas pra abrir sem internet. O painel não muda.
   useEffect(() => {
@@ -157,10 +180,10 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
 
         {showNav && (
           <nav
-            className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-4"
+            className={`fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid ${leader ? "grid-cols-5" : "grid-cols-4"}`}
             style={{ height: NAV_HEIGHT, paddingBottom: "env(safe-area-inset-bottom)" }}
           >
-            {TABS.map((tab) => {
+            {(leader ? [TABS[0], TABS[1], AUTHORIZE_TAB, TABS[2], TABS[3]] : TABS).map((tab) => {
               const active = tab.match(pathname);
               return (
                 <Link

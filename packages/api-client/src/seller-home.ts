@@ -3,7 +3,22 @@ import type { OrderStatus, SalesGoal, SellerAppFeatures, StoreSettings } from "@
 // Tela Início do app do vendedor: contas puras (sem React, sem rede), pra testar e reaproveitar no app nativo.
 // Tudo é calculado sobre os pedidos que o aparelho já tem (carteira, 90 a 180 dias), no fuso de São Paulo.
 
-export const DEFAULT_SELLER_APP: SellerAppFeatures = { goals: false, commission: false, currentAccount: false, messages: false };
+export const DEFAULT_SELLER_APP: SellerAppFeatures = {
+  goals: false,
+  commission: false,
+  currentAccount: false,
+  messages: false,
+  supervisorMode: false,
+  managerMode: false,
+  leaderSellView: false,
+  orderOnBehalf: false,
+};
+
+/** Modo supervisor/gerente ligado para esta pessoa: cargo na Área de vendas + chave da empresa + permissão de autorizar. */
+export function leaderModeOn(features: SellerAppFeatures, me: { role: string } | null | undefined, canAuthorize: boolean): boolean {
+  if (!me || !canAuthorize) return false;
+  return (me.role === "supervisor" && features.supervisorMode) || (me.role === "gerente" && features.managerMode);
+}
 
 /** Chaves do app com o padrão (tudo desligado) por baixo: empresa sem a configuração salva vê tudo desligado. */
 export function sellerAppFeatures(settings?: Pick<StoreSettings, "sellerApp"> | null): SellerAppFeatures {

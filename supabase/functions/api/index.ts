@@ -586,7 +586,7 @@ function mapSettings(s: Record<string, unknown>) {
 }
 
 // App do vendedor: chaves que nascem desligadas (meta, comissão, conta corrente, mensagens). Ver SellerAppFeatures.
-const SELLER_APP_KEYS = ["goals", "commission", "currentAccount", "messages"] as const;
+const SELLER_APP_KEYS = ["goals", "commission", "currentAccount", "messages", "supervisorMode", "managerMode", "leaderSellView", "orderOnBehalf"] as const;
 function sellerAppOf(raw: unknown) {
   const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return Object.fromEntries(SELLER_APP_KEYS.map((k) => [k, src[k] === true]));
@@ -3265,6 +3265,7 @@ app.get("/admin/sales/sync", async (c) => {
     sellerAuthorizations(admin),
     sellerGoal(admin),
   ]);
+  const me = await sellerMe(admin);
   const ids = customers.map((cust) => cust.id as string);
 
   // Títulos: todos sem baixa + os pagos nos últimos 120 dias (o histórico de pagamento que a aba mostra).
@@ -3304,6 +3305,7 @@ app.get("/admin/sales/sync", async (c) => {
     finance,
     customerOrders,
     goal,
+    me,
   });
 });
 
@@ -4130,6 +4132,23 @@ app.put("/admin/sales-goals", async (c) => {
   const { data, error } = await eco().from("sales_goals").select("*").eq("company_id", admin.company_id).eq("month", `${month}-01`);
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   return c.json((data ?? []).map(mapSalesGoal));
+});
+
+/** Cadastro de quem está logado na Área de vendas (cargo), pra o app montar o modo supervisor/gerente. */
+async function sellerMe(admin: Row) {
+  const { data: me } = await eco()
+    .from("sales_people")
+    .select("id, role, name")
+    .eq("company_id", admin.company_id)
+    .eq("admin_id", admin.id)
+    .eq("active", true)
+    .maybeSingle();
+  return me ? { salesPersonId: me.id, role: me.role, name: me.name } : null;
+}
+
+app.get("/admin/sales/me", async (c) => {
+  const admin = await requireAnyPerm(c, ["pedidos.criar", "pedidos.autorizar"]);
+  return c.json(await sellerMe(admin));
 });
 
 app.get("/admin/sales/goal", async (c) => {

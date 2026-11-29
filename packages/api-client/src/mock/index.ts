@@ -35,6 +35,7 @@ import type {
   OrderAuthorization,
   SalesPerson,
   SalesGoal,
+  SalesMe,
   SalesPersonInput,
   SalesRole,
   FinancialHoldOrder,
@@ -681,6 +682,13 @@ export const mockApiClient: ApiClient = {
     return listSalesGoals().filter((g) => g.month === month);
   },
 
+  async getSalesMe(): Promise<SalesMe | null> {
+    await delay();
+    const admin = mockCurrentAdmin();
+    const me = listSalesTeam().find((p) => p.adminId === admin.id && p.active);
+    return me ? { salesPersonId: me.id, role: me.role, name: me.name } : null;
+  },
+
   async getSalesGoal(): Promise<SalesGoal | null> {
     await delay();
     const admin = mockCurrentAdmin();
@@ -905,13 +913,14 @@ export const mockApiClient: ApiClient = {
       mockApiClient.getOrderDrafts(),
       mockApiClient.getSalesGoal(),
     ]);
+    const me = await mockApiClient.getSalesMe();
     const finance: Record<string, CustomerFinance> = {};
     const customerOrders: Record<string, Order[]> = {};
     for (const c of customers) {
       finance[c.id] = await mockApiClient.getSalesCustomerFinance(c.id);
       customerOrders[c.id] = orders.filter((o) => o.customerId === c.id).slice(0, 10);
     }
-    return { syncedAt: new Date().toISOString(), customers, products, orders, drafts, finance, customerOrders, goal };
+    return { syncedAt: new Date().toISOString(), customers, products, orders, drafts, finance, customerOrders, goal, me };
   },
 
   async getSalesCustomerFinance(customerId: string): Promise<CustomerFinance> {

@@ -25,6 +25,7 @@ export type SalesApi = Pick<
   | "getSalesOrders"
   | "getSalesAuthorizations"
   | "getSalesGoal"
+  | "getSalesMe"
   | "getOrderDrafts"
   | "saveOrderDraft"
   | "deleteOrderDraft"
@@ -190,6 +191,7 @@ export function createOfflineSalesApi(options: {
     getSalesOrders: () => cached("orders", () => api.getSalesOrders()),
     getSalesAuthorizations: () => cached("authorizations", () => api.getSalesAuthorizations()),
     getSalesGoal: () => cached("goal", () => api.getSalesGoal()),
+    getSalesMe: () => cached("me", () => api.getSalesMe()),
     getStoreSettings: () => cached("settings", () => api.getStoreSettings()),
     getRegions: (opts) => cached(`regions:${opts?.includeInactive ? "all" : "active"}`, () => api.getRegions(opts)),
 
@@ -375,6 +377,7 @@ export function createOfflineSalesApi(options: {
       ];
       if (snap.authorizations) writes.push(put("authorizations", snap.authorizations));
       if (snap.goal !== undefined) writes.push(put("goal", snap.goal));
+      if (snap.me !== undefined) writes.push(put("me", snap.me));
       for (const [id, finance] of Object.entries(snap.finance ?? {})) writes.push(put(`customerFinance:${id}`, finance));
       for (const [id, orders] of Object.entries(snap.customerOrders ?? {})) writes.push(put(`customerOrders:${id}`, orders));
       // Configurações e rotas: chamadas próprias (públicas); se falharem, fica a cópia anterior.

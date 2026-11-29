@@ -516,6 +516,8 @@ export interface SalesSnapshot {
   customerOrders: Record<string, Order[]>;
   /** Meta do mês de quem está logado (null = sem cadastro na Área de vendas ou sem meta). */
   goal?: SalesGoal | null;
+  /** Cadastro de quem está logado na Área de vendas (cargo), pra o app montar as abas do modo supervisor/gerente. */
+  me?: SalesMe | null;
 }
 
 /** Aba Financeiro da ficha do cliente (Novo pedido / app do vendedor). */
@@ -858,6 +860,21 @@ export interface SellerAppFeatures {
   currentAccount: boolean;
   /** Mensagens da empresa para a equipe (regra ainda a definir). */
   messages: boolean;
+  /** Modo supervisor no app: quem é supervisor na Área de vendas ganha a aba Autorizar (e Equipe, quando existir). */
+  supervisorMode: boolean;
+  /** Modo gerente no app: o mesmo do supervisor para quem é gerente. */
+  managerMode: boolean;
+  /** Supervisor/gerente que também vende pode alternar entre "minha equipe" e "minhas vendas" (próxima entrega). */
+  leaderSellView: boolean;
+  /** Supervisor/gerente pode digitar pedido no nome do vendedor do cliente (próxima entrega). */
+  orderOnBehalf: boolean;
+}
+
+/** Quem está logado no app, pela Área de vendas (null = sem cadastro lá). */
+export interface SalesMe {
+  salesPersonId: string;
+  role: "vendedor" | "supervisor" | "gerente";
+  name: string;
 }
 
 /** Meta do mês de um vendedor (Área de vendas -> Metas). Nasce zerada: 0 = sem meta. */
