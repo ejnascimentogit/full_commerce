@@ -159,7 +159,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
         <UserMenu
           name={user.name}
-          roleLabel={user.role === "platformAdmin" ? "Plataforma" : user.role === "staff" ? "Equipe" : "Fornecedor"}
+          // Embaixo do nome: Administrador (acesso total), o perfil da pessoa da equipe (Gerente, Financeiro...) ou Fornecedor.
+          roleLabel={user.role === "platformAdmin" ? "Administrador" : user.role === "staff" ? user.profileName || "Equipe" : "Fornecedor"}
           canConfigure={user.role === "platformAdmin"}
           configActive={pathname === "/configuracoes" || pathname.startsWith("/configuracoes/")}
           onLogout={() => logout()}
