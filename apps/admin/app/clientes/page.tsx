@@ -14,6 +14,7 @@ import {
   PAYMENT_METHOD_ORDER,
   userCan,
   customerDisplayName,
+  customerPendingFields,
 } from "@ecommerce/api-client";
 import type {
   AdminUser,
@@ -302,6 +303,20 @@ function EditCustomerModal({
 
   async function handleSave() {
     setSaveError(null);
+    // Cadastro mínimo obrigatório (o mesmo que o app do vendedor exige para iniciar pedido).
+    const pendingFields = customerPendingFields({
+      documentType: docType,
+      document,
+      name,
+      businessName,
+      phone,
+      preferredPaymentMethod: (preferredPaymentMethod || undefined) as Customer["preferredPaymentMethod"],
+      addresses: [{ street: addrStreet, number: addrNumber, neighborhood: addrNeighborhood, city: addrCity, state: addrState, zipCode: addrZip, isDefault: true }],
+    });
+    if (pendingFields.length) {
+      setSaveError(`Preencha os dados obrigatórios: ${pendingFields.join("; ")}.`);
+      return;
+    }
     if (
       (docType !== customer.documentType ||
         onlyDigits(document) !== onlyDigits(customer.document)) &&
@@ -321,6 +336,7 @@ function EditCustomerModal({
           DOCUMENT_IN_USE: `Este ${docType.toUpperCase()} já está em outro cliente.`,
           EMAIL_IN_USE: "Este e-mail já é usado por outra conta.",
           INVALID_EMAIL: "E-mail inválido.",
+          CUSTOMER_INCOMPLETE: "Faltam dados obrigatórios do cadastro.",
         }[code] ?? "Não foi possível salvar. Tente de novo.",
       );
       setSaving(false);
@@ -346,6 +362,12 @@ function EditCustomerModal({
     // a cada chamada — três gravações concorrentes fazem a última sobrescrever as
     // outras. Um de cada vez evita essa corrida (no backend real isso não seria
     // problema, mas mantemos igual pra não depender do modo de execução).
+    // Endereço antes do cadastro: o servidor confere o endereço de entrega completo ao salvar o cliente.
+    if (defaultAddress) {
+      await apiClient.updateCustomerAddress(defaultAddress.id, addressPayload);
+    } else {
+      await apiClient.createCustomerAddress(customer.id, addressPayload);
+    }
     await apiClient.updateCustomer(customer.id, {
       name,
       businessName: businessName || "",
@@ -364,11 +386,6 @@ function EditCustomerModal({
         ? { salesRepId }
         : { assignedStaffId: assignedStaffId || undefined }),
     });
-    if (defaultAddress) {
-      await apiClient.updateCustomerAddress(defaultAddress.id, addressPayload);
-    } else {
-      await apiClient.createCustomerAddress(customer.id, addressPayload);
-    }
     // Comercial é opcional — só cria endereço novo se o admin realmente preencheu algo.
     if (businessAddressRecord || bizStreet.trim()) {
       const bizPayload = {
@@ -444,9 +461,13 @@ function EditCustomerModal({
 
           {/* Dados do cliente (identificação): primeiro, antes dos endereços. */}
           <div className="border border-slate-200 rounded-md p-3 mb-4">
-            <p className="text-sm font-medium text-slate-700 mb-3">
+            <p className="text-sm font-medium text-slate-700">
               Dados do cliente
             </p>
+          <p className="text-xs text-slate-500 mb-3">
+            Obrigatórios para vender: documento, razão social (empresa), contato/nome, telefone, condição de pagamento e endereço de
+            entrega completo.
+          </p>
             <div className="grid md:grid-cols-2 gap-3">
               <div className="md:col-span-2">
                 <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -1040,6 +1061,19 @@ function NewCustomerModal({
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    const pendingFields = customerPendingFields({
+      documentType,
+      document,
+      name,
+      businessName,
+      phone,
+      preferredPaymentMethod: (preferredPaymentMethod || undefined) as Customer["preferredPaymentMethod"],
+      addresses: [{ street, number, neighborhood, city, state, zipCode, isDefault: true }],
+    });
+    if (pendingFields.length) {
+      setError(`Preencha os dados obrigatórios: ${pendingFields.join("; ")}.`);
+      return;
+    }
     if (!documentValid) {
       setError(
         `${documentType.toUpperCase()} inválido — confira os números digitados.`,

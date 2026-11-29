@@ -331,3 +331,20 @@ O bloco **Dados do cliente** fica no topo e é todo editável:
 - E-mail. Ele também é o login do cliente na loja, então muda nos dois lugares.
 
 A lista de clientes mostra Razão social, Fantasia e Contato, e a busca procura também por fantasia e razão social. A ficha do cliente no app do vendedor mostra fantasia, IE e contato.
+
+### Cadastro mínimo do cliente (obrigatório para vender)
+
+O cliente precisa ter:
+- CNPJ ou CPF válido;
+- razão social (empresa);
+- contato ou nome;
+- telefone;
+- condição de pagamento;
+- endereço de entrega completo (rua, número, bairro, cidade, UF e CEP).
+
+Onde isso vale:
+- **App do vendedor:** ao abrir a ficha de um cliente incompleto, aparece **"Cadastro incompleto"** com a lista do que falta. O botão vira **"⚠ Cadastro incompleto (N)"** e não deixa iniciar pedido.
+- **Painel:** Clientes → Editar e Novo cliente só salvam com tudo preenchido.
+- **Servidor:** confere a mesma regra ao salvar o cadastro e ao receber pedido (`CUSTOMER_INCOMPLETE`).
+
+**Transmitir com pendência:** aparece **"Pedido NÃO enviado"**, com o motivo, avisando que o pedido continua salvo no aparelho. O botão **Corrigir** leva à aba certa.

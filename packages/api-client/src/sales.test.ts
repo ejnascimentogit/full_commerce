@@ -192,3 +192,21 @@ describe("fluxo de status do pedido", () => {
     expect(nextOrderStatus("DELIVERED")).toBeUndefined();
   });
 });
+
+describe("cadastro mínimo do cliente", () => {
+  it("lista o que falta e nada quando está completo", async () => {
+    const { customerPendingFields } = await import("./domain");
+    const ok = {
+      documentType: "cnpj" as const,
+      document: "11.222.333/0001-81",
+      name: "Batista",
+      businessName: "Frevo Materiais Ltda",
+      phone: "(81) 3441-2087",
+      preferredPaymentMethod: "pix" as const,
+      addresses: [{ street: "Av. Caxangá", number: "2100", neighborhood: "Madalena", city: "Recife", state: "PE", zipCode: "50720-000", isDefault: true }],
+    };
+    expect(customerPendingFields(ok)).toEqual([]);
+    const falta = customerPendingFields({ ...ok, businessName: "", preferredPaymentMethod: undefined, addresses: [{ ...ok.addresses[0], number: "", zipCode: "" }] });
+    expect(falta).toEqual(["Razão social", "Condição de pagamento", "Endereço de entrega (número, CEP)"]);
+  });
+});

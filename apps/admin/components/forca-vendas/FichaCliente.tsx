@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Customer, CustomerFinance, DeliveryRegion, Order, StoreSettings } from "@ecommerce/types";
-import { daysBetween, RECEIVABLE_SITUATION_LABEL, receivableSituation, todayInSaoPaulo, customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, ORDER_BLOCK_REASON_LABEL, formatItemQuantity, PAYMENT_METHOD_LABEL, customerDisplayName, customerSubtitle } from "@ecommerce/api-client";
+import { daysBetween, RECEIVABLE_SITUATION_LABEL, receivableSituation, todayInSaoPaulo, customerNumber, formatDocument, formatPhone, ORDER_STATUS_LABEL, ORDER_BLOCK_REASON_LABEL, formatItemQuantity, PAYMENT_METHOD_LABEL, customerDisplayName, customerSubtitle, customerPendingFields } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { OrderTimeline } from "./OrderTimeline";
 import { Card, daysSince, Field, planLabel, shortDate, Tabs } from "./shared";
@@ -31,6 +31,9 @@ export function FichaCliente({
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const [finance, setFinance] = useState<CustomerFinance | null | undefined>(undefined);
   const [blockedPopup, setBlockedPopup] = useState(false);
+  // Cadastro mínimo: se falta dado obrigatório, avisa ao abrir a ficha e não deixa iniciar pedido.
+  const pending = customerPendingFields(customer);
+  const [pendingPopup, setPendingPopup] = useState(pending.length > 0);
   const api = useSalesApi();
 
   // Financeiro do cliente: títulos e se está bloqueado (título vencido sem baixa). null = não deu pra carregar.
@@ -44,6 +47,10 @@ export function FichaCliente({
 
   // Iniciar pedido: cliente bloqueado e a empresa não aceita pedido nessa situação -> aviso e não inicia.
   function start() {
+    if (pending.length) {
+      setPendingPopup(true);
+      return;
+    }
     if (finance?.summary.blocked && !finance.allowBlockedCustomerOrders) {
       setBlockedPopup(true);
       return;
@@ -335,12 +342,35 @@ export function FichaCliente({
         <button
           type="button"
           onClick={start}
-          disabled={customer.status !== "active" || customer.addresses.length === 0}
-          className="w-full sm:w-auto bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-medium px-6 py-2.5 rounded-md"
+          disabled={customer.status !== "active"}
+          className={`w-full sm:w-auto disabled:opacity-50 font-medium px-6 py-2.5 rounded-md ${
+            pending.length ? "bg-amber-100 text-amber-900 border border-amber-300" : "bg-brand-600 hover:bg-brand-700 text-white"
+          }`}
         >
-          Iniciar pedido
+          {pending.length ? `⚠ Cadastro incompleto (${pending.length})` : "Iniciar pedido"}
         </button>
       </div>
+
+      {pendingPopup && pending.length > 0 && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6" onClick={() => setPendingPopup(false)}>
+          <div className="bg-white rounded-xl p-6 max-w-sm w-full" role="alertdialog" aria-label="Cadastro incompleto" onClick={(e) => e.stopPropagation()}>
+            <p className="text-4xl mb-2 text-center" aria-hidden>
+              📝
+            </p>
+            <h3 className="text-lg font-semibold text-slate-900 text-center">Cadastro incompleto</h3>
+            <p className="text-sm text-slate-600 mt-2 text-center">Para iniciar pedido, o cadastro precisa de:</p>
+            <ul className="mt-3 space-y-1 text-sm text-red-700">
+              {pending.map((p) => (
+                <li key={p}>• {p}</li>
+              ))}
+            </ul>
+            <p className="text-xs text-slate-500 mt-3">Corrija em Clientes → Editar (painel) ou peça ao administrativo. Depois toque em Sincronizar.</p>
+            <button type="button" onClick={() => setPendingPopup(false)} className="mt-5 w-full bg-brand-600 text-white font-medium rounded-md py-2.5">
+              Entendi
+            </button>
+          </div>
+        </div>
+      )}
 
       {blockedPopup && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6" onClick={() => setBlockedPopup(false)}>
