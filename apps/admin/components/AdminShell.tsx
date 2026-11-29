@@ -36,24 +36,32 @@ const NAV: NavItem[] = [
     children: [
       // Vendas = Pedidos + Orcamentos + Perdidos (abas): aparece se a pessoa pode ver qualquer um dos tres; a tela mostra so as abas permitidas.
       { href: "/comercial/vendas", label: "Vendas", icon: "🧾", permissionAny: ["pedidos.ver", "orcamentos.ver", "perdidos.ver"], alsoActiveOn: ["/pedidos", "/orcamentos", "/perdidos"] },
-      { href: "/comercial/area-vendas", label: "Área de vendas", icon: "🧭", platformOnly: true },
+      { href: "/comercial/promocoes", label: "Promoções", icon: "🏷️", permissionAny: ["promocoes.ver"] },
+      { href: "/comercial/atividades", label: "Atividades", icon: "📋", platformOnly: true, permissionAny: ["atividades.acessar"] },
+      { href: "/comercial/mensagens", label: "Mensagens", icon: "💬", platformOnly: true },
+    ],
+  },
+  // Força de vendas: o que é da equipe de rua (gerente -> supervisor -> vendedor), separado do Comercial pra poder ser
+  // liberado sozinho por perfil. Os endereços continuam em /comercial/... (links antigos seguem funcionando).
+  {
+    href: "/comercial/portal-vendas",
+    label: "Força de vendas",
+    icon: "🧭",
+    children: [
       {
         href: "/comercial/portal-vendas",
         label: "Portal de vendas",
         icon: "📈",
-        permissionAny: ["pedidos.autorizar", "pedidos.ver"],
+        permissionAny: ["pedidos.autorizar", "pedidos.ver", "pedidos.criar"],
         alsoActiveOn: ["/comercial/autorizacoes"],
       },
-      { href: "/comercial/promocoes", label: "Promoções", icon: "🏷️", permissionAny: ["promocoes.ver"] },
-      { href: "/comercial/atividades", label: "Atividades", icon: "📋", platformOnly: true, permissionAny: ["atividades.acessar"] },
-      { href: "/comercial/mensagens", label: "Mensagens", icon: "💬", platformOnly: true },
+      { href: "/comercial/area-vendas", label: "Área de vendas", icon: "👥", platformOnly: true },
     ],
   },
   { href: "/clientes", label: "Clientes", icon: "👥", platformOnly: true, permissionAny: ["clientes.ver"] },
   { href: "/financeiro", label: "Financeiro", icon: "💰", platformOnly: true, permissionAny: ["financeiro.ver"] },
   { href: "/departamentos", label: "Departamentos", icon: "🗂️", platformOnly: true, permissionAny: ["departamentos.gerenciar"] },
   { href: "/fornecedores", label: "Fornecedores", icon: "🏭", platformOnly: true, permissionAny: ["fornecedores.gerenciar"] },
-  { href: "/configuracoes", label: "Configurações", icon: "⚙️", platformOnly: true },
   { href: "/empresas", label: "Empresas", icon: "🏢", ownerOnly: true },
   { href: "/ajuda", label: "Ajuda", icon: "❓" },
 ];
@@ -154,7 +162,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <span className="invisible">.</span>
           )}
           <span className="block text-xs font-normal text-slate-400 mt-0.5">Painel Admin</span>
+          <span className="block text-[10.5px] font-normal text-slate-500 tabular-nums" title="Versão do painel">
+            {process.env.NEXT_PUBLIC_ADMIN_VERSION}
+          </span>
         </div>
+        <UserMenu
+          name={user.name}
+          // Embaixo do nome: Administrador (acesso total), o perfil da pessoa da equipe (Gerente, Financeiro...) ou Fornecedor.
+          roleLabel={user.role === "platformAdmin" ? "Administrador" : user.role === "staff" ? user.profileName || "Equipe" : "Fornecedor"}
+          canConfigure={user.role === "platformAdmin"}
+          configActive={pathname === "/configuracoes" || pathname.startsWith("/configuracoes/")}
+          onLogout={() => logout()}
+        />
         <a
           href={storefrontUrl}
           target="_blank"
@@ -211,18 +230,73 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
-        <AppearanceControl />
-        <div className="px-5 py-4 border-t border-slate-800 text-sm">
-          <p className="font-medium text-white">{user.name}</p>
-          <p className="text-xs text-slate-400 mb-2">
-            {user.role === "platformAdmin" ? "Plataforma" : user.role === "staff" ? "Equipe" : "Fornecedor"}
-          </p>
-          <button type="button" onClick={() => logout()} className="text-slate-400 hover:text-white text-xs">
-            Sair
-          </button>
-        </div>
       </aside>
       <main className="flex-1 min-w-0 p-4 md:p-8 overflow-auto pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</main>
+    </div>
+  );
+}
+
+// Cartão da pessoa logada no topo do menu, com seta para abrir/fechar: Configurações, Aparência (modo escuro e linhas)
+// e Sair. Fechado por padrão; a escolha fica guardada neste navegador.
+const USER_MENU_KEY = "ecommerce.userMenuOpen";
+function UserMenu({
+  name,
+  roleLabel,
+  canConfigure,
+  configActive,
+  onLogout,
+}: {
+  name: string;
+  roleLabel: string;
+  canConfigure: boolean;
+  configActive: boolean;
+  onLogout: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    try {
+      setOpen(localStorage.getItem(USER_MENU_KEY) === "1" || configActive);
+    } catch {
+      setOpen(configActive);
+    }
+  }, [configActive]);
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(USER_MENU_KEY, next ? "1" : "0");
+    } catch {}
+  }
+  return (
+    <div className="mx-3 mt-3 rounded-lg border border-slate-700 bg-slate-800/50">
+      <button type="button" onClick={toggle} aria-expanded={open} className="w-full flex items-center gap-3 px-3 py-2.5 text-left">
+        <span className="w-9 h-9 rounded-full bg-brand-600 text-white font-bold flex items-center justify-center shrink-0" aria-hidden>
+          {name.trim().charAt(0).toUpperCase() || "?"}
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm font-semibold text-white truncate">{name}</span>
+          <span className="block text-xs text-slate-400 truncate">{roleLabel}</span>
+        </span>
+        <svg viewBox="0 0 24 24" className={`w-4 h-4 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+          <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        <div className="border-t border-slate-700 pb-1">
+          {canConfigure && (
+            <Link
+              href="/configuracoes"
+              className={`flex items-center gap-2.5 px-4 py-2.5 text-sm ${configActive ? "text-white font-medium" : "text-slate-300 hover:bg-slate-800/60"}`}
+            >
+              <span aria-hidden>⚙️</span> Configurações
+            </Link>
+          )}
+          <AppearanceControl />
+          <button type="button" onClick={onLogout} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-400 hover:bg-slate-800/60 border-t border-slate-700">
+            <span aria-hidden>🚪</span> Sair
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -103,7 +103,7 @@ export function SalesLinkFields({
                 </option>
               ))}
             </select>
-            {parents.length === 0 && <p className="text-xs text-amber-700 mt-1">Cadastre antes um {parentRole} (Comercial → Área de vendas ou outro login).</p>}
+            {parents.length === 0 && <p className="text-xs text-amber-700 mt-1">Cadastre antes um {parentRole} (Força de vendas → Área de vendas ou outro login).</p>}
           </div>
         )}
         {draft.role === "vendedor" && (
