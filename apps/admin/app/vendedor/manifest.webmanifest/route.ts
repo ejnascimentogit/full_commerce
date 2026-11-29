@@ -1,5 +1,5 @@
 // Manifesto próprio do app do vendedor: instala como um app separado do painel (outro id e escopo /vendedor/),
-// abrindo direto na aba Pedidos. O ícone é o mesmo do painel.
+// abrindo na Início. Ícone próprio (F com a seta verde, família Full), diferente do painel.
 export const dynamic = "force-static";
 
 export function GET() {
@@ -13,13 +13,13 @@ export function GET() {
       scope: "/vendedor/",
       display: "standalone",
       orientation: "portrait",
-      background_color: "#f5f7fb",
+      background_color: "#021f33",
       theme_color: "#021f33",
       lang: "pt-BR",
       icons: [
-        { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
-        { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
-        { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        { src: "/vendedor-icon-192.png", sizes: "192x192", type: "image/png" },
+        { src: "/vendedor-icon-512.png", sizes: "512x512", type: "image/png" },
+        { src: "/vendedor-icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
       ],
     },
     { headers: { "Content-Type": "application/manifest+json" } },

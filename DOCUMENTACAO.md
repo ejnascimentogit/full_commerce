@@ -360,3 +360,4 @@ Onde isso vale:
 - **Configurações → App de vendas:** chaves `sellerApp` (meta, comissão, conta corrente, mensagens), todas desligadas por padrão (`store_settings.seller_app`). Só a meta já funciona; as outras ficam prontas para as próximas fases.
 - Migração `20261129_metas_app_vendas.sql`; para voltar: `supabase/rollback/20261129_metas_app_vendas_rollback.sql`.
 
+- **Ícone e entrada do app (2026-11-29):** ícone próprio do app do vendedor (F branco com seta verde de alta, fundo navy), em `public/vendedor-icon-192.png`, `vendedor-icon-512.png`, `vendedor-icon-maskable-512.png` e `vendedor-apple-touch-icon.png`; o painel continua com o ícone dele. Tela de entrada no padrão Full: fundo navy, ícone, "Vendas" em Bricolage, cartão branco e botão verde. Quem já instalou pode precisar remover e instalar de novo para o celular trocar o ícone.

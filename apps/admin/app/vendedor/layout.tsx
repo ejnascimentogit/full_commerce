@@ -6,7 +6,8 @@ import { VendedorShell } from "@/components/vendedor/VendedorShell";
 export const metadata: Metadata = {
   title: "Vendas",
   manifest: "/vendedor/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Vendas", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Vendas", statusBarStyle: "black-translucent" },
+  icons: { apple: "/vendedor-apple-touch-icon.png", icon: "/vendedor-icon-192.png" },
 };
 
 export default function VendedorLayout({ children }: { children: React.ReactNode }) {
