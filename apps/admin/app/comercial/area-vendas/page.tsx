@@ -8,7 +8,7 @@ import { salesCode, salesLabel } from "@/components/SalesRepField";
 import { MetasTab } from "@/components/MetasTab";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 
-// Comercial -> Área de vendas: gerente -> supervisor -> vendedor. Cada cargo tem o próprio código sequencial, gerado
+// Força de vendas -> Área de vendas: gerente -> supervisor -> vendedor. Cada cargo tem o próprio código sequencial, gerado
 // pelo sistema. O cliente é ligado ao vendedor; supervisor e gerente vêm daqui. A carteira (quem vê quais clientes) e a
 // autorização de preço seguem essa hierarquia. O login da Equipe é vinculado ao cadastro (opcional).
 const ROLES: { role: SalesRole; label: string; plural: string; parent?: SalesRole; parentLabel?: string }[] = [

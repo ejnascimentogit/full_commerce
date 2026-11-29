@@ -56,7 +56,7 @@ export function SalesRepField({
         </div>
       </div>
       <p className="text-xs text-slate-400 mt-1">
-        Supervisor e gerente vêm do cadastro do vendedor (Comercial → Área de vendas). O cliente entra na carteira dos três.
+        Supervisor e gerente vêm do cadastro do vendedor (Força de vendas → Área de vendas). O cliente entra na carteira dos três.
       </p>
     </div>
   );

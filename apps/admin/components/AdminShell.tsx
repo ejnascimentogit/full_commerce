@@ -36,17 +36,26 @@ const NAV: NavItem[] = [
     children: [
       // Vendas = Pedidos + Orcamentos + Perdidos (abas): aparece se a pessoa pode ver qualquer um dos tres; a tela mostra so as abas permitidas.
       { href: "/comercial/vendas", label: "Vendas", icon: "🧾", permissionAny: ["pedidos.ver", "orcamentos.ver", "perdidos.ver"], alsoActiveOn: ["/pedidos", "/orcamentos", "/perdidos"] },
-      { href: "/comercial/area-vendas", label: "Área de vendas", icon: "🧭", platformOnly: true },
+      { href: "/comercial/promocoes", label: "Promoções", icon: "🏷️", permissionAny: ["promocoes.ver"] },
+      { href: "/comercial/atividades", label: "Atividades", icon: "📋", platformOnly: true, permissionAny: ["atividades.acessar"] },
+      { href: "/comercial/mensagens", label: "Mensagens", icon: "💬", platformOnly: true },
+    ],
+  },
+  // Força de vendas: o que é da equipe de rua (gerente -> supervisor -> vendedor), separado do Comercial pra poder ser
+  // liberado sozinho por perfil. Os endereços continuam em /comercial/... (links antigos seguem funcionando).
+  {
+    href: "/comercial/portal-vendas",
+    label: "Força de vendas",
+    icon: "🧭",
+    children: [
       {
         href: "/comercial/portal-vendas",
         label: "Portal de vendas",
         icon: "📈",
-        permissionAny: ["pedidos.autorizar", "pedidos.ver"],
+        permissionAny: ["pedidos.autorizar", "pedidos.ver", "pedidos.criar"],
         alsoActiveOn: ["/comercial/autorizacoes"],
       },
-      { href: "/comercial/promocoes", label: "Promoções", icon: "🏷️", permissionAny: ["promocoes.ver"] },
-      { href: "/comercial/atividades", label: "Atividades", icon: "📋", platformOnly: true, permissionAny: ["atividades.acessar"] },
-      { href: "/comercial/mensagens", label: "Mensagens", icon: "💬", platformOnly: true },
+      { href: "/comercial/area-vendas", label: "Área de vendas", icon: "👥", platformOnly: true },
     ],
   },
   { href: "/clientes", label: "Clientes", icon: "👥", platformOnly: true, permissionAny: ["clientes.ver"] },

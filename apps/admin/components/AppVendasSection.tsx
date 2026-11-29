@@ -6,7 +6,7 @@ import { apiClient, sellerAppFeatures } from "@ecommerce/api-client";
 import { CollapsibleSection } from "./CollapsibleSection";
 
 // Configurações -> App de vendas: recursos do app do vendedor que nascem desligados. Desligado = o card some do app.
-// Só a meta já funciona (cadastro em Comercial -> Área de vendas -> Metas); as outras chaves ficam prontas para as
+// Só a meta já funciona (cadastro em Força de vendas -> Área de vendas -> Metas); as outras chaves ficam prontas para as
 // próximas fases, quando definirmos a regra de cada uma.
 const ITEMS: { key: keyof SellerAppFeatures; label: string; hint: string; ready: boolean }[] = [
   { key: "goals", label: "Meta do mês", hint: "Mostra no Início a barra de % da meta e quanto falta. A meta de cada vendedor é cadastrada em Área de vendas → Metas.", ready: true },
