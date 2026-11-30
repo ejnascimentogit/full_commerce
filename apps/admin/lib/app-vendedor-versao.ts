@@ -9,6 +9,14 @@ export interface AppVersion {
 
 export const APP_VENDEDOR_VERSIONS: AppVersion[] = [
   {
+    version: "1.3.1",
+    date: "2026-11-29",
+    notes: [
+      "Campo de estoque ao incluir o item: quanto tem, quanto sobra depois do item e quando foi atualizado.",
+      "Estoque, pedidos e financeiro são baixados de novo a cada pedido enviado; sem sinal, o estoque do aparelho já desconta.",
+    ],
+  },
+  {
     version: "1.3.0",
     date: "2026-11-29",
     notes: [
