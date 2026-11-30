@@ -384,4 +384,5 @@ Onde isso vale:
 - **Ainda não muda o pedido** nem o app do vendedor: isso é a Entrega 2.
 - Volta: `supabase/rollback/20261130_unidades_venda_rollback.sql`.
 - **Ajuste de estoque (2026-11-30):** aba reservada dentro de Logística → Controle de estoque (`/logistica/estoque/ajuste`), ao lado de "Saldo e movimentos". Vai corrigir o saldo fora de entrada e venda, com motivo obrigatório e registro no histórico. Em construção, aguardando as definições do estoque (quando o pedido baixa e se o saldo vem do ERP).
+- **Marketing (2026-11-30):** item novo no menu (`/marketing`), reservado para Instagram, redes sociais e social media. Em construção, só a plataforma vê; o conteúdo será definido e aprovado antes de ser feito.
 
