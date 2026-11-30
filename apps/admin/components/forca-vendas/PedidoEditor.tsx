@@ -764,116 +764,125 @@ function ItemSheet({
   }
   const selectAll = (e: React.FocusEvent<HTMLInputElement>) => e.target.select();
 
+  const fmt = (n: number) => String(Math.round(n * 1000) / 1000).replace(".", ",");
+  const field = (warn: boolean) =>
+    `w-full min-w-0 border rounded-md px-2 py-2 text-base tabular-nums text-right disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${warn ? "border-amber-500" : "border-slate-300"}`;
+  const outOfRange = aboveTable || belowLimit;
+
+  // Tela compacta (cartão pequeno): foto/código/nome, depois unidade + quantidade + preço + % numa linha, e uma linha com
+  // estoque e total do item. A unidade ainda é a do cadastro (caixa ou unidade); o seletor de unidades entra na precificação.
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center" onClick={onClose}>
       <form
         onSubmit={save}
-        className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-xl px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label={product.name}
       >
-        <h3 className="text-base font-semibold text-slate-900">{product.name}</h3>
+        <div className="flex items-start gap-3">
+          <ProductThumb src={product.photos[0]} />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold text-brand-700 truncate">
+              {product.sku}
+              {product.brand ? ` · ${product.brand}` : ""}
+              {product.packaging ? ` · ${product.packaging}` : ""}
+            </p>
+            <h3 className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">{product.name}</h3>
+          </div>
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 text-xl leading-none px-1" aria-label="Fechar">
+            ×
+          </button>
+        </div>
         {issue && (
-          <p className="text-xs text-red-700 bg-red-50 rounded-md px-2 py-1.5 my-2">
+          <p className="text-xs text-red-700 bg-red-50 rounded-md px-2 py-1.5 mt-2">
             ⚠ {issue.message}
             {priceChanged && issue.sentPrice != null && ` Preço que estava no pedido: ${money(issue.sentPrice)}. Já preenchido com o preço atual da empresa.`}
           </p>
         )}
-        <p className="text-xs text-slate-500 mb-4">
-          Cód. {product.sku}
-          {product.packaging ? ` · Embalagem ${product.packaging}` : ""} · Tabela {money(base)}/{UNIT_LABEL[product.unitType] ?? product.unitType}
-          {base < product.listPrice && <span className="text-green-700"> (promoção, de {money(product.listPrice)})</span>}
-        </p>
 
-        <StockBox product={product} want={validQty ? qty * (product.isVariableWeight ? 1 : pack) : 0} pack={pack} packUnit={packUnit} />
-
-        <label className="block text-sm text-slate-600 mb-1" htmlFor="item-qty">
-          {pack > 1 ? `Quantidade em ${packUnit} (${pack} ${product.unitType} cada)` : "Quantidade"}
-        </label>
-        <div className="flex items-center gap-2 mb-4">
-          <button type="button" onClick={() => step(-1)} className="w-11 h-11 shrink-0 border border-slate-300 rounded-md text-lg" aria-label="Diminuir">
-            −
-          </button>
-          <input
-            id="item-qty"
-            inputMode="decimal"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            onFocus={selectAll}
-            autoFocus
-            className="flex-1 min-w-0 w-full border border-slate-300 rounded-md px-3 py-2.5 text-center text-base"
-          />
-          <button type="button" onClick={() => step(1)} className="w-11 h-11 shrink-0 border border-slate-300 rounded-md text-lg" aria-label="Aumentar">
-            +
-          </button>
-        </div>
-
-        <div className="grid grid-cols-5 gap-2">
-          <div className="col-span-3">
-            <label className="block text-sm text-slate-600 mb-1" htmlFor="item-price">
-              Preço unitário (R$)
-            </label>
-            <input
-              id="item-price"
-              inputMode="decimal"
-              value={price}
-              onChange={(e) => changePrice(e.target.value)}
-              onFocus={selectAll}
-              disabled={!canEditPrice}
-              className={`w-full border rounded-md px-3 py-2.5 text-base disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${aboveTable || belowLimit ? "border-amber-500" : "border-slate-300"}`}
-            />
-          </div>
-          <div className="col-span-2">
-            <label className="block text-sm text-slate-600 mb-1" htmlFor="item-pct">
-              {typedPct < 0 ? "Acréscimo (−%)" : "Desconto (%)"}
-            </label>
-            <input
-              id="item-pct"
-              inputMode="decimal"
-              value={discount}
-              onChange={(e) => changePct(e.target.value)}
-              onFocus={selectAll}
-              disabled={!canEditPrice}
-              className={`w-full border rounded-md px-3 py-2.5 text-base disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed ${aboveTable || belowLimit ? "border-amber-500" : "border-slate-300"}`}
-            />
-          </div>
-        </div>
-        <p className={`text-xs mt-1 ${aboveTable || belowLimit ? "text-amber-700" : "text-slate-500"}`}>
-          {!canEditPrice
-            ? "🔒 Preço travado na tabela: a faixa de desconto/acréscimo está em 0%. O administrador libera em Configurações → Força de vendas (ou no cadastro do produto)."
-            : aboveTable
-              ? `⚠ Acréscimo acima do máximo (${limits.maxSurchargePercent}%, máximo ${money(maxPrice)}): o pedido vai para autorização do comercial.`
-              : belowLimit
-                ? `⚠ Desconto acima do máximo (${limits.maxDiscountPercent}%, mínimo ${money(minPrice)}): o pedido vai para autorização do comercial.`
-                : `Faixa permitida: ${money(minPrice)} a ${money(maxPrice)} (desconto até ${limits.maxDiscountPercent}% · acréscimo até ${limits.maxSurchargePercent}%).`}
-        </p>
-
-        {validQty && validPrice && (
-          <div className="mt-4 bg-slate-50 rounded-md p-3 text-sm flex justify-between">
-            <span className="text-slate-600">
-              {money(unit)} × {qty}
-              {product.isVariableWeight ? ` × ~${product.avgWeight ?? 1}kg` : pack > 1 ? ` ${packUnit} × ${pack} = ${qty * pack} ${product.unitType}` : ""}
+        <div className="flex items-end gap-2 mt-3">
+          <div className="shrink-0">
+            <span className="block text-[11px] text-slate-500 mb-0.5">Unid.</span>
+            <span className="inline-flex items-center h-[42px] px-2.5 rounded-md bg-[#021F33] text-white text-sm font-bold whitespace-nowrap">
+              {pack > 1 ? `${packUnit} ${fmt(pack)}` : (UNIT_LABEL[product.unitType] ?? product.unitType).toUpperCase()}
             </span>
-            <span className="font-semibold text-slate-900">
+          </div>
+          <div className="flex-[1.1] min-w-0">
+            <label className="block text-[11px] text-slate-500 mb-0.5" htmlFor="item-qty">
+              Qtd
+            </label>
+            <div className="flex">
+              <button type="button" onClick={() => step(-1)} className="w-7 shrink-0 border border-r-0 border-slate-300 rounded-l-md text-slate-600" aria-label="Diminuir">
+                −
+              </button>
+              <input
+                id="item-qty"
+                inputMode="decimal"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                onFocus={selectAll}
+                autoFocus
+                className="w-full min-w-0 border border-slate-300 px-1 py-2 text-base text-center tabular-nums"
+              />
+              <button type="button" onClick={() => step(1)} className="w-7 shrink-0 border border-l-0 border-slate-300 rounded-r-md text-slate-600" aria-label="Aumentar">
+                +
+              </button>
+            </div>
+          </div>
+          <div className="flex-[1.2] min-w-0">
+            <label className="block text-[11px] text-slate-500 mb-0.5" htmlFor="item-price">
+              Preço {pack > 1 ? `/${product.unitType}` : ""}
+            </label>
+            <input id="item-price" inputMode="decimal" value={price} onChange={(e) => changePrice(e.target.value)} onFocus={selectAll} disabled={!canEditPrice} className={field(outOfRange)} />
+          </div>
+          <div className="w-14 shrink-0">
+            <label className="block text-[11px] text-slate-500 mb-0.5" htmlFor="item-pct">
+              {typedPct < 0 ? "Acr. %" : "Desc. %"}
+            </label>
+            <input id="item-pct" inputMode="decimal" value={discount} onChange={(e) => changePct(e.target.value)} onFocus={selectAll} disabled={!canEditPrice} className={field(outOfRange)} />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 mt-2">
+          <StockLine product={product} want={validQty ? qty * (product.isVariableWeight ? 1 : pack) : 0} pack={pack} packUnit={packUnit} />
+          {validQty && validPrice && (
+            <span className="text-base font-extrabold text-slate-900 tabular-nums shrink-0">
               {money(lineSubtotal(product, { quantity: qty, discountPercent: 0, unitPrice: unit }))}
             </span>
-          </div>
+          )}
+        </div>
+        {validQty && validPrice && (pack > 1 || product.isVariableWeight) && (
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            {product.isVariableWeight ? `${fmt(qty)} pç × ~${fmt(product.avgWeight ?? 1)} kg × ${money(unit)}` : `${fmt(qty)} ${packUnit} = ${fmt(qty * pack)} ${product.unitType} × ${money(unit)}`}
+            {base < product.listPrice && <span className="text-green-700"> · promoção (de {money(product.listPrice)})</span>}
+          </p>
+        )}
+        {(!canEditPrice || outOfRange) && (
+          <p className={`text-[11px] mt-1 ${outOfRange ? "text-amber-700" : "text-slate-500"}`}>
+            {!canEditPrice
+              ? "🔒 Preço travado na tabela (faixa em 0%)."
+              : aboveTable
+                ? `⚠ Acima do acréscimo máximo (${limits.maxSurchargePercent}%, até ${money(maxPrice)}): vai para autorização.`
+                : `⚠ Abaixo do desconto máximo (${limits.maxDiscountPercent}%, mínimo ${money(minPrice)}): vai para autorização.`}
+          </p>
+        )}
+        {canEditPrice && !outOfRange && (
+          <p className="text-[11px] text-slate-400 mt-1">
+            Faixa {money(minPrice)} a {money(maxPrice)}
+          </p>
         )}
 
-        <div className="flex gap-2 mt-5">
+        <div className="flex gap-2 mt-3">
           {line && (
             <button type="button" onClick={onRemove} className="text-sm text-red-600 px-3 py-2.5 mr-auto">
               Remover
             </button>
           )}
-          <button type="button" onClick={onClose} className="text-sm text-slate-600 px-3 py-2.5 ml-auto">
-            Cancelar
-          </button>
           <button
             type="submit"
             disabled={!canSave}
-            className="bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-sm font-medium px-5 py-2.5 rounded-md"
+            className={`${line ? "" : "flex-1 "}ml-auto bg-[#00FF7A] hover:brightness-95 disabled:opacity-50 text-[#021F33] text-sm font-extrabold px-5 py-2.5 rounded-lg`}
           >
             {line ? "Atualizar" : "Adicionar"}
           </button>
@@ -883,48 +892,23 @@ function ItemSheet({
   );
 }
 
-// Campo de estoque na hora de incluir o item: quanto tem (na unidade do produto e, em produto por caixa, quantas caixas),
-// quanto sobra depois deste item e quando o número foi atualizado (última sincronização; o app também atualiza sozinho a
-// cada pedido enviado). Passar do estoque não bloqueia, mas fica em vermelho para o vendedor conferir com a logística.
-function StockBox({ product, want, pack, packUnit }: { product: SalesProduct; want: number; pack: number; packUnit: string }) {
+// Estoque na hora de incluir o item, numa linha: quanto tem (e quantas caixas) e quanto sobra depois deste item. Passar do
+// estoque não bloqueia: fica em vermelho para o vendedor conferir com a logística. Atualiza a cada sincronização e pedido enviado.
+function StockLine({ product, want, pack, packUnit }: { product: SalesProduct; want: number; pack: number; packUnit: string }) {
   const { offlineState } = useVendedorChrome();
   const fmt = (n: number) => String(Math.round(n * 1000) / 1000).replace(".", ",");
   const stock = Math.max(0, product.stock);
   const left = stock - want;
-  const tone = stock <= 0 || left < 0 ? "red" : want > 0 && left < want ? "amber" : "green";
-  const colors = {
-    red: "border-red-300 bg-red-50 text-red-800",
-    amber: "border-amber-300 bg-amber-50 text-amber-900",
-    green: "border-emerald-200 bg-emerald-50 text-emerald-900",
-  }[tone];
+  const tone = stock <= 0 || left < 0 ? "text-red-700" : want > 0 && left < want ? "text-amber-700" : "text-emerald-700";
   const when = offlineState?.lastFullSyncAt
     ? new Date(offlineState.lastFullSyncAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
     : null;
   return (
-    <div className={`border rounded-lg px-3 py-2 mb-4 flex items-center justify-between gap-3 ${colors}`}>
-      <div className="min-w-0">
-        <p className="text-[11px] font-semibold uppercase tracking-[.05em] opacity-80">Estoque</p>
-        <p className="text-base font-extrabold tabular-nums leading-tight">
-          {stock <= 0 ? "Sem estoque" : `${fmt(stock)} ${product.unitType}`}
-          {stock > 0 && pack > 1 && <span className="text-xs font-semibold"> · {fmt(Math.floor(stock / pack))} {packUnit}</span>}
-        </p>
-        {when && <p className="text-[11px] opacity-75">atualizado {when}</p>}
-      </div>
-      {want > 0 && (
-        <p className="text-right text-xs font-semibold shrink-0">
-          {left < 0 ? (
-            <>
-              faltam {fmt(-left)} {product.unitType}
-              <span className="block font-normal">confira com a logística</span>
-            </>
-          ) : (
-            <>
-              sobram {fmt(left)} {product.unitType}
-              <span className="block font-normal">depois deste item</span>
-            </>
-          )}
-        </p>
-      )}
-    </div>
+    <p className={`text-xs font-semibold min-w-0 ${tone}`} title={when ? `Estoque atualizado ${when}` : undefined}>
+      {stock <= 0 ? "Sem estoque" : `Est. ${fmt(stock)} ${product.unitType}`}
+      {stock > 0 && pack > 1 && ` (${fmt(Math.floor(stock / pack))} ${packUnit})`}
+      {want > 0 && stock > 0 && (left < 0 ? ` · faltam ${fmt(-left)}` : ` · sobram ${fmt(left)}`)}
+      {when && <span className="block text-[10px] font-normal text-slate-400">atualizado {when}</span>}
+    </p>
   );
 }
