@@ -12,6 +12,7 @@ export const DEFAULT_SELLER_APP: SellerAppFeatures = {
   managerMode: false,
   leaderSellView: false,
   orderOnBehalf: false,
+  deviceLock: false,
 };
 
 /** Modo supervisor/gerente ligado para esta pessoa: cargo na Área de vendas + chave da empresa + permissão de autorizar. */

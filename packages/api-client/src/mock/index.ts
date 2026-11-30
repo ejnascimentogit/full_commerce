@@ -1,3 +1,5 @@
+import type { SellerAccess, SellerActivationLink, SellerDeviceState } from "@ecommerce/types";
+import { getDeviceKey, setDeviceKey } from "../device-key";
 import type { ProductSaleUnit, ProductSaleUnitInput } from "@ecommerce/types";
 import type {
   ApiClient,
@@ -689,6 +691,70 @@ export const mockApiClient: ApiClient = {
     const admin = mockCurrentAdmin();
     const me = listSalesTeam().find((p) => p.adminId === admin.id && p.active);
     return me ? { salesPersonId: me.id, role: me.role, name: me.name } : null;
+  },
+
+  // Trava por aparelho (mock): mesmo fluxo do servidor, guardado no navegador. Sem cabeçalho aqui: o "aparelho" é o navegador.
+  async getSellerDeviceState(): Promise<SellerDeviceState> {
+    await delay();
+    const admin = mockCurrentAdmin();
+    const lockOn = getSettings().sellerApp?.deviceLock === true;
+    if (admin.role !== "staff" || !lockOn) return { lockOn, status: "not_needed" };
+    const key = getDeviceKey();
+    const dev = mockDevices().find((d) => d.key === key && d.adminId === admin.id);
+    return { lockOn, status: !dev ? "not_activated" : dev.revokedAt ? "revoked" : "ok" };
+  },
+
+  async activateSellerDevice(input): Promise<void> {
+    await delay(200);
+    const admin = mockCurrentAdmin();
+    const now = new Date().toISOString();
+    const links = mockLinks();
+    const link = input.token ? links.find((l) => l.token === input.token) : links.filter((l) => l.adminId === admin.id && !l.usedAt && !l.revokedAt).pop();
+    if (!link || link.adminId !== admin.id) throw new Error("INVALID_ACTIVATION");
+    if (link.usedAt || link.revokedAt || link.expiresAt < now) throw new Error("ACTIVATION_EXPIRED");
+    if (!input.token && link.code !== String(input.code ?? "").replace(/\D/g, "")) throw new Error("WRONG_CODE");
+    const key = `mock-${Math.random().toString(36).slice(2)}`;
+    const devices = mockDevices().map((d) => (d.adminId === admin.id && !d.revokedAt ? { ...d, revokedAt: now, revokedReason: "novo aparelho ativado" } : d));
+    devices.push({ id: key, key, adminId: admin.id, label: input.label, activatedAt: now, lastSeenAt: now });
+    saveMock(DEVICES_KEY, devices);
+    saveMock(LINKS_KEY, links.map((l) => (l === link ? { ...l, usedAt: now } : l)));
+    setDeviceKey(key);
+  },
+
+  async getSellerAccess(salesPersonId: string): Promise<SellerAccess> {
+    await delay();
+    const person = listSalesTeam().find((p) => p.id === salesPersonId);
+    const lockOn = getSettings().sellerApp?.deviceLock === true;
+    if (!person?.adminId) return { lockOn, device: null, link: null, history: [] };
+    const now = new Date().toISOString();
+    const devices = mockDevices().filter((d) => d.adminId === person.adminId).reverse();
+    const link = mockLinks().filter((l) => l.adminId === person.adminId && !l.usedAt && !l.revokedAt && l.expiresAt > now).pop();
+    const strip = ({ key: _k, adminId: _a, ...d }: MockDevice) => d;
+    const active = devices.find((d) => !d.revokedAt);
+    return { lockOn, device: active ? strip(active) : null, link: link ? { createdAt: link.createdAt, expiresAt: link.expiresAt } : null, history: devices.filter((d) => d.revokedAt).map(strip) };
+  },
+
+  async createSellerActivationLink(salesPersonId: string): Promise<SellerActivationLink> {
+    await delay(200);
+    const person = listSalesTeam().find((p) => p.id === salesPersonId);
+    if (!person?.adminId) throw new Error("NO_LOGIN");
+    const now = new Date();
+    const token = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    const code = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
+    const expiresAt = new Date(now.getTime() + 48 * 3600_000).toISOString();
+    const links = mockLinks().map((l) => (l.adminId === person.adminId && !l.usedAt && !l.revokedAt ? { ...l, revokedAt: now.toISOString() } : l));
+    links.push({ token, code, adminId: person.adminId, createdAt: now.toISOString(), expiresAt });
+    saveMock(LINKS_KEY, links);
+    return { url: `${typeof window === "undefined" ? "" : window.location.origin}/vendedor/ativar?t=${token}`, code, expiresAt };
+  },
+
+  async revokeSellerDevice(salesPersonId: string): Promise<void> {
+    await delay(200);
+    const person = listSalesTeam().find((p) => p.id === salesPersonId);
+    if (!person?.adminId) return;
+    const now = new Date().toISOString();
+    saveMock(DEVICES_KEY, mockDevices().map((d) => (d.adminId === person.adminId && !d.revokedAt ? { ...d, revokedAt: now, revokedReason: "desligado pelo administrador" } : d)));
+    saveMock(LINKS_KEY, mockLinks().map((l) => (l.adminId === person.adminId && !l.usedAt && !l.revokedAt ? { ...l, revokedAt: now } : l)));
   },
 
   async getSalesGoal(): Promise<SalesGoal | null> {
@@ -1466,6 +1532,37 @@ function listSalesTeam(): SalesPerson[] {
 function saveSalesTeam(list: SalesPerson[]) {
   if (typeof window === "undefined") memSalesTeam = list;
   else localStorage.setItem(SALES_TEAM_KEY, JSON.stringify(list));
+}
+// Trava por aparelho (mock).
+interface MockDevice {
+  id: string;
+  key: string;
+  adminId: string;
+  label?: string;
+  activatedAt: string;
+  lastSeenAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+}
+interface MockLink {
+  token: string;
+  code: string;
+  adminId: string;
+  createdAt: string;
+  expiresAt: string;
+  usedAt?: string;
+  revokedAt?: string;
+}
+const DEVICES_KEY = "ecommerce.mock.sellerDevices";
+const LINKS_KEY = "ecommerce.mock.sellerLinks";
+function mockDevices(): MockDevice[] {
+  return typeof window === "undefined" ? [] : readJson<MockDevice[]>(DEVICES_KEY, []);
+}
+function mockLinks(): MockLink[] {
+  return typeof window === "undefined" ? [] : readJson<MockLink[]>(LINKS_KEY, []);
+}
+function saveMock(key: string, list: unknown) {
+  if (typeof window !== "undefined") localStorage.setItem(key, JSON.stringify(list));
 }
 // Unidades de venda por produto (mock). Produto sem lista salva usa as unidades equivalentes ao cadastro.
 const SALE_UNITS_KEY = "ecommerce.mock.saleUnits";

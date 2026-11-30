@@ -1,3 +1,4 @@
+import type { SellerAccess, SellerActivationLink, SellerDeviceState } from "@ecommerce/types";
 import type { ProductSaleUnit, ProductSaleUnitInput } from "@ecommerce/types";
 import type {
   Activity,
@@ -328,6 +329,14 @@ export interface ApiClient {
   getSalesGoal(): Promise<SalesGoal | null>;
   /** App do vendedor: cadastro de quem está logado na Área de vendas (cargo), ou null. */
   getSalesMe(): Promise<SalesMe | null>;
+  /** App: a trava por aparelho está ligada e este aparelho está liberado? */
+  getSellerDeviceState(): Promise<SellerDeviceState>;
+  /** App instalado e logado: troca o link (token) ou o código de 6 dígitos pela chave do aparelho (guardada no celular). */
+  activateSellerDevice(input: { token?: string; code?: string; label?: string }): Promise<void>;
+  /** Cadastro do vendedor -> Acesso ao app (só o administrador). */
+  getSellerAccess(salesPersonId: string): Promise<SellerAccess>;
+  createSellerActivationLink(salesPersonId: string): Promise<SellerActivationLink>;
+  revokeSellerDevice(salesPersonId: string): Promise<void>;
   /** Sincronização completa do app do vendedor (carteira, produtos, pedidos, financeiro e histórico de cada cliente). */
   getSalesSync(): Promise<SalesSnapshot>;
   /** Aba Financeiro da ficha: títulos do cliente, resumo (em aberto/vencido/bloqueado) e a regra de cliente bloqueado. */

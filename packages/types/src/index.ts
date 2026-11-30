@@ -886,6 +886,37 @@ export interface SellerAppFeatures {
   leaderSellView: boolean;
   /** Supervisor/gerente pode digitar pedido no nome do vendedor do cliente (próxima entrega). */
   orderOnBehalf: boolean;
+  /** Trava por aparelho: o app só acessa o servidor no celular ativado pelo link do cadastro do vendedor. */
+  deviceLock: boolean;
+}
+
+/** Situação deste aparelho no app do vendedor. not_needed = trava desligada (ou dono da empresa). */
+export interface SellerDeviceState {
+  lockOn: boolean;
+  status: "ok" | "not_activated" | "revoked" | "not_needed";
+}
+
+export interface SellerDevice {
+  id: string;
+  label?: string;
+  activatedAt: string;
+  lastSeenAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+}
+
+/** Cadastro do vendedor -> Acesso ao app. */
+export interface SellerAccess {
+  lockOn: boolean;
+  device: SellerDevice | null;
+  link: { createdAt: string; expiresAt: string } | null;
+  history: SellerDevice[];
+}
+
+export interface SellerActivationLink {
+  url: string;
+  code: string;
+  expiresAt: string;
 }
 
 /** Quem está logado no app, pela Área de vendas (null = sem cadastro lá). */

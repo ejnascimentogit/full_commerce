@@ -27,6 +27,12 @@ const ITEMS: { key: keyof SellerAppFeatures; label: string; hint: string; ready:
     ready: false,
   },
   {
+    key: "deviceLock",
+    label: "Trava por aparelho",
+    hint: "O app só funciona no celular ativado pelo link do cadastro do vendedor (Área de vendas → vendedor → Acesso ao app). Ligue depois de mandar o link para a equipe: quem não ativou fica bloqueado até ativar.",
+    ready: true,
+  },
+  {
     key: "orderOnBehalf",
     label: "Supervisor/gerente digita pedido no nome do vendedor",
     hint: "O pedido sai no nome do vendedor do cliente, com o supervisor registrado como quem digitou.",

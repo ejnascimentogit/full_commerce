@@ -131,7 +131,7 @@ async function requireCustomer(c: Context) {
   return data;
 }
 
-async function requireAdmin(c: Context) {
+async function requireAdmin(c: Context, opts: { skipDevice?: boolean } = {}) {
   const user = await bearerUser(c);
   if (!user) throw new ApiError(401, "UNAUTHENTICATED");
   const { data } = await eco().from("admin_users").select("*").eq("auth_user_id", user.id).maybeSingle();
@@ -145,7 +145,51 @@ async function requireAdmin(c: Context) {
     data.profile_permissions = profileError ? [] : profilePermissionList(profile);
   }
   assertChannel(c, data);
+  if (!opts.skipDevice) await assertDevice(c, data);
   return data;
+}
+
+// Aparelho do vendedor: com a trava ligada (Configurações -> App de vendas), a equipe só usa o app com a chave do aparelho
+// ativado pelo link do cadastro do vendedor. Painel (canal adm) e dono da empresa não passam por aqui.
+async function assertDevice(c: Context, admin: Row) {
+  if (admin.role !== "staff" || c.req.header("X-Client-Channel") !== "app") return;
+  const state = await deviceState(c, admin);
+  if (state.status === "revoked") throw new ApiError(403, "DEVICE_REVOKED", "Este aparelho foi desligado. Peça um link novo ao administrador.");
+  if (state.status === "not_activated") throw new ApiError(403, "DEVICE_NOT_ACTIVATED", "Ative este aparelho com o link enviado pelo administrador.");
+}
+
+async function deviceLockOn(companyId: unknown): Promise<boolean> {
+  const { data } = await eco().from("store_settings").select("seller_app").eq("company_id", companyId).maybeSingle();
+  return sellerAppOf(data?.seller_app).deviceLock === true;
+}
+
+async function deviceState(c: Context, admin: Row): Promise<{ lockOn: boolean; status: "ok" | "not_activated" | "revoked" | "not_needed" }> {
+  if (admin.role !== "staff") return { lockOn: false, status: "not_needed" };
+  const lockOn = await deviceLockOn(admin.company_id);
+  if (!lockOn) return { lockOn, status: "not_needed" };
+  const key = c.req.header("X-Device-Key");
+  if (!key) return { lockOn, status: "not_activated" };
+  const { data: dev } = await eco().from("seller_devices").select("id, admin_id, revoked_at, last_seen_at").eq("key_hash", await sha256Hex(key)).maybeSingle();
+  if (!dev || dev.admin_id !== admin.id) return { lockOn, status: "not_activated" };
+  if (dev.revoked_at) return { lockOn, status: "revoked" };
+  if (!dev.last_seen_at || Date.now() - Date.parse(String(dev.last_seen_at)) > 10 * 60_000) {
+    await eco().from("seller_devices").update({ last_seen_at: new Date().toISOString() }).eq("id", dev.id);
+  }
+  return { lockOn, status: "ok" };
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomKey(bytes = 32): string {
+  const a = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function randomCode(): string {
+  return String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
 }
 
 // Canal: o painel (ADM) e o app do vendedor mandam o cabeçalho X-Client-Channel. Equipe só entra no canal que a
@@ -601,7 +645,7 @@ function stockSourceOf(raw: unknown) {
 }
 
 // App do vendedor: chaves que nascem desligadas (meta, comissão, conta corrente, mensagens). Ver SellerAppFeatures.
-const SELLER_APP_KEYS = ["goals", "commission", "currentAccount", "messages", "supervisorMode", "managerMode", "leaderSellView", "orderOnBehalf"] as const;
+const SELLER_APP_KEYS = ["goals", "commission", "currentAccount", "messages", "supervisorMode", "managerMode", "leaderSellView", "orderOnBehalf", "deviceLock"] as const;
 function sellerAppOf(raw: unknown) {
   const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return Object.fromEntries(SELLER_APP_KEYS.map((k) => [k, src[k] === true]));
@@ -4359,6 +4403,140 @@ app.patch("/admin/sales-team/:id", async (c) => {
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   if ("adminId" in row || "admin_id" in row) await syncRepLogin(data);
   return c.json(mapSalesPerson(data));
+});
+
+// ---------- Acesso ao app por aparelho (cadastro do vendedor -> Acesso ao app) ----------
+
+const ACTIVATION_HOURS = 48;
+const ACTIVATION_MAX_ATTEMPTS = 5;
+
+function mapDevice(d: Row) {
+  return {
+    id: d.id,
+    label: d.label ?? undefined,
+    activatedAt: d.activated_at,
+    lastSeenAt: d.last_seen_at ?? undefined,
+    revokedAt: d.revoked_at ?? undefined,
+    revokedReason: d.revoked_reason ?? undefined,
+  };
+}
+
+async function salesPersonWithLogin(c: Context, admin: Row) {
+  const { data: person } = await eco().from("sales_people").select("*").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!person) throw new ApiError(404, "NOT_FOUND");
+  return person;
+}
+
+// Situação do acesso de um vendedor: aparelho ativo, link pendente e os últimos aparelhos.
+app.get("/admin/sales-team/:id/access", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const person = await salesPersonWithLogin(c, admin);
+  if (!person.admin_id) return c.json({ lockOn: await deviceLockOn(admin.company_id), device: null, link: null, history: [] });
+  const [{ data: devices }, { data: links }] = await Promise.all([
+    eco().from("seller_devices").select("*").eq("admin_id", person.admin_id).order("activated_at", { ascending: false }).limit(10),
+    eco().from("seller_activation_links").select("*").eq("admin_id", person.admin_id).is("used_at", null).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1),
+  ]);
+  const active = (devices ?? []).find((d) => !d.revoked_at);
+  const link = links?.[0];
+  return c.json({
+    lockOn: await deviceLockOn(admin.company_id),
+    device: active ? mapDevice(active) : null,
+    link: link ? { createdAt: link.created_at, expiresAt: link.expires_at } : null,
+    history: (devices ?? []).filter((d) => d.revoked_at).map(mapDevice),
+  });
+});
+
+// Gera o link de ativação (uso único, 48 h) e o código de 6 dígitos. Links anteriores ainda não usados deixam de valer.
+app.post("/admin/sales-team/:id/activation-link", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const person = await salesPersonWithLogin(c, admin);
+  if (!person.admin_id) throw new ApiError(422, "NO_LOGIN", "Escolha antes o login da equipe deste vendedor.");
+  const now = new Date();
+  await eco().from("seller_activation_links").update({ revoked_at: now.toISOString() }).eq("admin_id", person.admin_id).is("used_at", null).is("revoked_at", null);
+  const token = randomKey(24);
+  const code = randomCode();
+  const expiresAt = new Date(now.getTime() + ACTIVATION_HOURS * 3600_000).toISOString();
+  const { data: row, error } = await eco()
+    .from("seller_activation_links")
+    .insert({
+      company_id: admin.company_id,
+      sales_person_id: person.id,
+      admin_id: person.admin_id,
+      token_hash: await sha256Hex(token),
+      code_hash: "pending",
+      created_by: admin.id,
+      expires_at: expiresAt,
+    })
+    .select("id")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  await eco().from("seller_activation_links").update({ code_hash: await sha256Hex(`${row.id}:${code}`) }).eq("id", row.id);
+  const origin = c.req.header("Origin") ?? ALLOWED_ORIGINS[0];
+  return c.json({ url: `${origin}/vendedor/ativar?t=${token}`, code, expiresAt }, 201);
+});
+
+// Desliga o aparelho ativo do vendedor (perdido, roubado, trocado) e cancela link pendente.
+app.post("/admin/sales-team/:id/device/revoke", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const person = await salesPersonWithLogin(c, admin);
+  if (!person.admin_id) return c.body(null, 204);
+  const now = new Date().toISOString();
+  await eco().from("seller_devices").update({ revoked_at: now, revoked_by: admin.id, revoked_reason: "desligado pelo administrador" }).eq("admin_id", person.admin_id).is("revoked_at", null);
+  await eco().from("seller_activation_links").update({ revoked_at: now }).eq("admin_id", person.admin_id).is("used_at", null).is("revoked_at", null);
+  return c.body(null, 204);
+});
+
+// App: a trava está ligada e este aparelho está liberado? (Lê a chave do cabeçalho X-Device-Key.)
+app.get("/admin/sales/device", async (c) => {
+  const admin = await requireAdmin(c, { skipDevice: true });
+  return c.json(await deviceState(c, admin));
+});
+
+// App instalado e logado troca o link (ou o código de 6 dígitos) pela chave do aparelho. O aparelho anterior é desligado.
+app.post("/admin/sales/device/activate", async (c) => {
+  const admin = await requireAdmin(c, { skipDevice: true });
+  const body = await c.req.json().catch(() => ({}));
+  const token = typeof body.token === "string" ? body.token.trim() : "";
+  const code = typeof body.code === "string" ? body.code.replace(/\D/g, "") : "";
+  if (!token && code.length !== 6) throw new ApiError(422, "CODE_REQUIRED", "Digite o código de 6 dígitos.");
+  const nowIso = new Date().toISOString();
+  let link: Row | null = null;
+  if (token) {
+    const { data } = await eco().from("seller_activation_links").select("*").eq("token_hash", await sha256Hex(token)).maybeSingle();
+    link = data;
+  } else {
+    const { data } = await eco()
+      .from("seller_activation_links")
+      .select("*")
+      .eq("admin_id", admin.id)
+      .is("used_at", null)
+      .is("revoked_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    link = data?.[0] ?? null;
+  }
+  if (!link || link.admin_id !== admin.id) throw new ApiError(422, "INVALID_ACTIVATION", "Link ou código não é deste login. Peça um novo ao administrador.");
+  if (link.used_at || link.revoked_at || String(link.expires_at) < nowIso) {
+    throw new ApiError(422, "ACTIVATION_EXPIRED", "Este link já foi usado ou venceu. Peça um novo ao administrador.");
+  }
+  if (!token) {
+    if ((await sha256Hex(`${link.id}:${code}`)) !== link.code_hash) {
+      const attempts = Number(link.attempts ?? 0) + 1;
+      await eco().from("seller_activation_links").update({ attempts, ...(attempts >= ACTIVATION_MAX_ATTEMPTS ? { revoked_at: nowIso } : {}) }).eq("id", link.id);
+      throw new ApiError(422, "WRONG_CODE", attempts >= ACTIVATION_MAX_ATTEMPTS ? "Código errado muitas vezes. Peça um novo ao administrador." : "Código errado.");
+    }
+  }
+  const label = typeof body.label === "string" ? body.label.slice(0, 120) : null;
+  const key = randomKey(32);
+  await eco().from("seller_devices").update({ revoked_at: nowIso, revoked_reason: "novo aparelho ativado" }).eq("admin_id", admin.id).is("revoked_at", null);
+  const { data: device, error } = await eco()
+    .from("seller_devices")
+    .insert({ company_id: admin.company_id, sales_person_id: link.sales_person_id, admin_id: admin.id, key_hash: await sha256Hex(key), label, last_seen_at: nowIso })
+    .select("id")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  await eco().from("seller_activation_links").update({ used_at: nowIso, device_id: device.id }).eq("id", link.id);
+  return c.json({ deviceKey: key });
 });
 
 // Vendedor trocou de login: os clientes dele passam a ter o novo login como responsável (carteira antiga e Atividades).

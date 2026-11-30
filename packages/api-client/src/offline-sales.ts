@@ -95,6 +95,8 @@ export interface SyncResult {
 export function isNetworkError(err: unknown): boolean {
   if (err instanceof TypeError) return true;
   const message = err instanceof Error ? err.message : String(err);
+  // Aparelho não ativado (trava por aparelho): o pedido fica na fila, igual a sem sinal, até o celular ser ativado.
+  if (/^DEVICE_/.test(message)) return true;
   return /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(message);
 }
 

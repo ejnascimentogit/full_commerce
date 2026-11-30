@@ -1,5 +1,6 @@
 "use client";
 
+import { DeviceGate } from "./DeviceGate";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -84,7 +85,8 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
   const [band, setBand] = useState<React.ReactNode>(null);
   // Sobe a cada Sincronizar feito pelo botão: as telas abertas recarregam com os dados novos.
   const [dataVersion, setDataVersion] = useState(0);
-  const isLogin = pathname === "/vendedor/entrar";
+  // Telas abertas sem login: entrar e o link de ativação do aparelho.
+  const isLogin = pathname === "/vendedor/entrar" || pathname === "/vendedor/ativar";
 
   useEffect(() => {
     if (!loading && !user && !isLogin) router.replace("/vendedor/entrar");
@@ -173,7 +175,9 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
             <>
               <OfflineBar offline={offline} state={offlineState} />
               <InstallBanner />
-              <div key={dataVersion}>{children}</div>
+              <DeviceGate>
+                <div key={dataVersion}>{children}</div>
+              </DeviceGate>
             </>
           )}
         </main>

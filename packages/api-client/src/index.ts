@@ -119,3 +119,4 @@ export function isOrderAuthorization(x: unknown): x is _OrderAuthorization {
 
 export { baseEquivalentPrice, baseQuantity, channelBasePrice, saleUnitPrice, saleUnitsProblems, validSaleQuantity } from "./sale-units";
 export type { SaleChannel } from "./sale-units";
+export { deviceLabel, getActivationToken, getDeviceKey, isStandalone, setActivationToken, setDeviceKey } from "./device-key";

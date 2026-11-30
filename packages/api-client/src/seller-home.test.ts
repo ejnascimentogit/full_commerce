@@ -16,6 +16,7 @@ describe("sellerAppFeatures", () => {
       managerMode: false,
       leaderSellView: false,
       orderOnBehalf: false,
+      deviceLock: false,
     });
     expect(sellerAppFeatures({ sellerApp: { goals: true } as never }).goals).toBe(true);
   });

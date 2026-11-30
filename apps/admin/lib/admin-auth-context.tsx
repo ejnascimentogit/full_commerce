@@ -67,7 +67,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   // que nao seja uma das telas publicas de acesso.
   useEffect(() => {
     if (loading || user) return;
-    const publicas = ["/login", "/criar-conta", "/esqueci-senha", "/redefinir-senha", "/vendedor/entrar"];
+    const publicas = ["/login", "/criar-conta", "/esqueci-senha", "/redefinir-senha", "/vendedor/entrar", "/vendedor/ativar"];
     if (publicas.some((rota) => pathname === rota || pathname.startsWith(rota + "/"))) return;
     // App do vendedor tem login próprio, pra não sair do app instalado (escopo /vendedor/).
     router.replace(pathname === "/vendedor" || pathname.startsWith("/vendedor/") ? "/vendedor/entrar" : "/login");
