@@ -56,7 +56,16 @@ function seedSettings(): StoreSettings {
     atividadeAutoHorario: "08:00",
     atividadeAutoDiasSemana: [1, 2, 3, 4, 5, 6, 7],
     atividadeAutoModoAtribuicao: "round_robin_todos",
-    sellerApp: { goals: false, commission: false, currentAccount: false, messages: false },
+    sellerApp: {
+      goals: false,
+      commission: false,
+      currentAccount: false,
+      messages: false,
+      supervisorMode: false,
+      managerMode: false,
+      leaderSellView: false,
+      orderOnBehalf: false,
+    },
   };
 }
 

@@ -52,6 +52,7 @@ const EXPECTED: Record<string, string> = {
   "GET /admin/sales/products": P("pedidos.criar"),
   "GET /admin/sales/orders": P("pedidos.criar"),
   "GET /admin/sales/goal": P("pedidos.criar"),
+  "GET /admin/sales/me": 'requireAnyPerm(["pedidos.criar", "pedidos.autorizar"])',
   "GET /admin/sales/sync": P("pedidos.criar"),
   "GET /admin/sales/customers/:id/finance": P("pedidos.criar"),
   "GET /admin/receivables": P("financeiro.ver"),

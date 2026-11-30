@@ -13,6 +13,7 @@ const direct: SalesApi = {
   getSalesOrders: () => apiClient.getSalesOrders(),
   getSalesAuthorizations: () => apiClient.getSalesAuthorizations(),
   getSalesGoal: () => apiClient.getSalesGoal(),
+  getSalesMe: () => apiClient.getSalesMe(),
   getOrderDrafts: () => apiClient.getOrderDrafts(),
   saveOrderDraft: (id, input) => apiClient.saveOrderDraft(id, input),
   deleteOrderDraft: (id) => apiClient.deleteOrderDraft(id),

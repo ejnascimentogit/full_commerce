@@ -25,6 +25,7 @@ import {
 import { money } from "@/lib/whatsapp";
 import { Card, defaultAddressId, planLabel, Tabs } from "./shared";
 import { useSalesApi } from "./sales-api-context";
+import { useVendedorChrome } from "@/components/vendedor/VendedorShell";
 
 type PedidoTab = "cabecalho" | "produtos" | "promocoes" | "itens" | "totais" | "alertas";
 
@@ -781,9 +782,11 @@ function ItemSheet({
         )}
         <p className="text-xs text-slate-500 mb-4">
           Cód. {product.sku}
-          {product.packaging ? ` · Embalagem ${product.packaging}` : ""} · Estoque {product.stock} · Tabela {money(base)}/{UNIT_LABEL[product.unitType] ?? product.unitType}
+          {product.packaging ? ` · Embalagem ${product.packaging}` : ""} · Tabela {money(base)}/{UNIT_LABEL[product.unitType] ?? product.unitType}
           {base < product.listPrice && <span className="text-green-700"> (promoção, de {money(product.listPrice)})</span>}
         </p>
+
+        <StockBox product={product} want={validQty ? qty * (product.isVariableWeight ? 1 : pack) : 0} pack={pack} packUnit={packUnit} />
 
         <label className="block text-sm text-slate-600 mb-1" htmlFor="item-qty">
           {pack > 1 ? `Quantidade em ${packUnit} (${pack} ${product.unitType} cada)` : "Quantidade"}
@@ -857,11 +860,6 @@ function ItemSheet({
             </span>
           </div>
         )}
-        {validQty && qty * (product.isVariableWeight ? 1 : pack) > product.stock && (
-          <p className="text-xs text-amber-700 mt-2">
-            Quantidade maior que o estoque ({product.stock} {product.unitType}).
-          </p>
-        )}
 
         <div className="flex gap-2 mt-5">
           {line && (
@@ -881,6 +879,52 @@ function ItemSheet({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+// Campo de estoque na hora de incluir o item: quanto tem (na unidade do produto e, em produto por caixa, quantas caixas),
+// quanto sobra depois deste item e quando o número foi atualizado (última sincronização; o app também atualiza sozinho a
+// cada pedido enviado). Passar do estoque não bloqueia, mas fica em vermelho para o vendedor conferir com a logística.
+function StockBox({ product, want, pack, packUnit }: { product: SalesProduct; want: number; pack: number; packUnit: string }) {
+  const { offlineState } = useVendedorChrome();
+  const fmt = (n: number) => String(Math.round(n * 1000) / 1000).replace(".", ",");
+  const stock = Math.max(0, product.stock);
+  const left = stock - want;
+  const tone = stock <= 0 || left < 0 ? "red" : want > 0 && left < want ? "amber" : "green";
+  const colors = {
+    red: "border-red-300 bg-red-50 text-red-800",
+    amber: "border-amber-300 bg-amber-50 text-amber-900",
+    green: "border-emerald-200 bg-emerald-50 text-emerald-900",
+  }[tone];
+  const when = offlineState?.lastFullSyncAt
+    ? new Date(offlineState.lastFullSyncAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+    : null;
+  return (
+    <div className={`border rounded-lg px-3 py-2 mb-4 flex items-center justify-between gap-3 ${colors}`}>
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold uppercase tracking-[.05em] opacity-80">Estoque</p>
+        <p className="text-base font-extrabold tabular-nums leading-tight">
+          {stock <= 0 ? "Sem estoque" : `${fmt(stock)} ${product.unitType}`}
+          {stock > 0 && pack > 1 && <span className="text-xs font-semibold"> · {fmt(Math.floor(stock / pack))} {packUnit}</span>}
+        </p>
+        {when && <p className="text-[11px] opacity-75">atualizado {when}</p>}
+      </div>
+      {want > 0 && (
+        <p className="text-right text-xs font-semibold shrink-0">
+          {left < 0 ? (
+            <>
+              faltam {fmt(-left)} {product.unitType}
+              <span className="block font-normal">confira com a logística</span>
+            </>
+          ) : (
+            <>
+              sobram {fmt(left)} {product.unitType}
+              <span className="block font-normal">depois deste item</span>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }
