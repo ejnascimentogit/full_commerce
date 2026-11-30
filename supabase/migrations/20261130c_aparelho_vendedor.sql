@@ -1,7 +1,8 @@
 -- Controle de acesso do app do vendedor por aparelho (Força de vendas -> Área de vendas -> cadastro do vendedor).
--- O administrador gera um link de ativação só daquele vendedor (uso único, vence em 48 h, com código de 6 dígitos para o
--- iPhone). O app instalado, já logado, troca o link/código por uma chave do aparelho; com a trava ligada
--- (store_settings.seller_app.deviceLock), o app só acessa o servidor com essa chave. Link novo = aparelho antigo desligado.
+-- O administrador gera um link de ativação só daquele vendedor (uso único, vence em 48 h, com código de ativação de 8
+-- caracteres para o iPhone). O app instalado troca o link/código pela chave do aparelho e já entra (sem e-mail e senha); com
+-- a trava ligada (store_settings.seller_app.deviceLock), o app só acessa o servidor com essa chave. Link novo ativado =
+-- aparelho antigo desligado.
 -- Guardamos só o hash do link, do código e da chave.
 
 create table if not exists ecommerce.seller_devices (
@@ -36,6 +37,7 @@ create table if not exists ecommerce.seller_activation_links (
   device_id uuid references ecommerce.seller_devices(id) on delete set null
 );
 create index if not exists seller_activation_links_admin_idx on ecommerce.seller_activation_links (admin_id, created_at desc);
+create index if not exists seller_activation_links_code_idx on ecommerce.seller_activation_links (code_hash);
 
 alter table ecommerce.seller_devices enable row level security;
 alter table ecommerce.seller_activation_links enable row level security;
