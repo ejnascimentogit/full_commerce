@@ -908,7 +908,6 @@ function StockLine({ product, want, pack, packUnit }: { product: SalesProduct; w
       {stock <= 0 ? "Sem estoque" : `Est. ${fmt(stock)} ${product.unitType}`}
       {stock > 0 && pack > 1 && ` (${fmt(Math.floor(stock / pack))} ${packUnit})`}
       {want > 0 && stock > 0 && (left < 0 ? ` · faltam ${fmt(-left)}` : ` · sobram ${fmt(left)}`)}
-      {when && <span className="block text-[10px] font-normal text-slate-400">atualizado {when}</span>}
     </p>
   );
 }
