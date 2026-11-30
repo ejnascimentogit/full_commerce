@@ -850,6 +850,22 @@ export interface StoreSettings {
 
   /** App do vendedor: recursos que nascem desligados e cada empresa liga em Configurações -> App de vendas. */
   sellerApp: SellerAppFeatures;
+  /** De onde vem o saldo de estoque (Configurações -> Estoque). Padrão: controlado no próprio Full Commerce. */
+  stockSource: StockSourceSettings;
+}
+
+/** Origem do saldo: controlado no Full (entrada, ajuste, venda), vindo do ERP por integração, ou de planilha enviada pelo cliente. */
+export type StockSource = "full" | "erp" | "spreadsheet";
+/** Sistemas de ERP previstos para a integração de estoque. "api" = API própria do cliente; "other" = outro (nome em erpName). */
+export type StockErpSystem = "winthor" | "sankhya" | "protheus" | "omie" | "bling" | "api" | "other";
+
+export interface StockSourceSettings {
+  source: StockSource;
+  erpSystem?: StockErpSystem;
+  /** Nome do sistema quando erpSystem = "other". */
+  erpName?: string;
+  /** De quanto em quanto tempo o saldo é atualizado do ERP (minutos). */
+  syncMinutes?: number;
 }
 
 /** Chaves do app do vendedor. Desligado = o card/atalho some do app. */

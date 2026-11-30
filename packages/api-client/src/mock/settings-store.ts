@@ -66,6 +66,7 @@ function seedSettings(): StoreSettings {
       leaderSellView: false,
       orderOnBehalf: false,
     },
+    stockSource: { source: "full" },
   };
 }
 
@@ -97,6 +98,7 @@ function readSettings(): StoreSettings {
         socialLinks: migrateSocialLinks(parsed.footer?.socialLinks),
       };
       merged.sellerApp = { ...seedSettings().sellerApp, ...parsed.sellerApp };
+      merged.stockSource = parsed.stockSource?.source ? parsed.stockSource : seedSettings().stockSource;
       return merged;
     } catch {
       // fall through to reseed

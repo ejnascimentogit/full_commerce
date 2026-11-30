@@ -11,6 +11,7 @@ import { AdminShell } from "@/components/AdminShell";
 import { RegionsSection } from "@/components/RegionsSection";
 import { ForcaVendasSection } from "@/components/ForcaVendasSection";
 import { AppVendasSection } from "@/components/AppVendasSection";
+import { EstoqueSection } from "@/components/EstoqueSection";
 import { PerfisSection } from "@/components/PerfisSection";
 import { TeamSection } from "@/components/TeamSection";
 import { ActivityOutcomesSection } from "@/components/ActivityOutcomesSection";
@@ -70,6 +71,11 @@ const CONFIG_SECTIONS = [
     id: "app-vendas",
     title: "App de vendas: meta, comissão, conta corrente e mensagens",
     help: "Chaves que ligam ou desligam recursos do app do vendedor. Tudo começa desligado. A meta do mês aparece no Início do app quando ligada e cadastrada em Área de vendas → Metas.",
+  },
+  {
+    id: "estoque",
+    title: "Estoque: de onde vem o saldo",
+    help: "Escolha se o estoque é controlado no próprio Full Commerce, se vem do ERP da empresa (WinThor, Sankhya, Protheus, Omie, Bling, API própria ou outro) ou de uma planilha Excel/CSV enviada pelo cliente.",
   },
   {
     id: "rota",
@@ -961,6 +967,9 @@ export default function ConfiguracoesPage() {
       </div>
       <div id="app-vendas" className={highlightedId === "app-vendas" ? "ring-2 ring-brand-400 ring-offset-2 rounded-lg" : ""}>
         <AppVendasSection />
+      </div>
+      <div id="estoque" className={highlightedId === "estoque" ? "ring-2 ring-brand-400 ring-offset-2 rounded-lg" : ""}>
+        <EstoqueSection />
       </div>
       <div id="rota" className={highlightedId === "rota" ? "ring-2 ring-brand-400 ring-offset-2 rounded-lg" : ""}>
         <RegionsSection />

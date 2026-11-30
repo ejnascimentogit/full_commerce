@@ -384,4 +384,5 @@ Onde isso vale:
 - **Ainda não muda o pedido** nem o app do vendedor: isso é a Entrega 2.
 - Volta: `supabase/rollback/20261130_unidades_venda_rollback.sql`.
 - **Ajuste de estoque (2026-11-30):** aba reservada dentro de Logística → Controle de estoque (`/logistica/estoque/ajuste`), ao lado de "Saldo e movimentos". Vai corrigir o saldo fora de entrada e venda, com motivo obrigatório e registro no histórico. Em construção, aguardando as definições do estoque (quando o pedido baixa e se o saldo vem do ERP).
+- **Origem do estoque (2026-11-30):** Configurações → Estoque escolhe de onde vem o saldo: **controlado no Full Commerce** (entrada, ajuste e venda), **vem do ERP** (WinThor, Sankhya, Protheus, Omie, Bling, API própria ou outro, com frequência de atualização) ou **planilha do cliente** (Excel/CSV, com modelo para baixar). Guardado em `store_settings.stock_source` (padrão `full`). Por enquanto só guarda a escolha: a conexão com cada ERP e a importação da planilha (com prévia antes de confirmar) são as próximas etapas. Volta: `supabase/rollback/20261130b_origem_estoque_rollback.sql`.
 
