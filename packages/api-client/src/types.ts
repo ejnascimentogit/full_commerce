@@ -1,3 +1,4 @@
+import type { ProductSaleUnit, ProductSaleUnitInput } from "@ecommerce/types";
 import type {
   Activity,
   ActivityClient,
@@ -301,6 +302,10 @@ export interface ApiClient {
   getAdminProducts(): Promise<Product[]>;
   /** Produto pra edição no admin — diferente de getProduct, não mistura o preço com Promoções de campanha (o admin precisa ver/editar o valor real gravado). */
   getAdminProduct(id: string): Promise<Product>;
+  /** Unidades de venda do produto (UN, PC, CX...) com fator e preço por canal. */
+  getProductSaleUnits(productId: string): Promise<ProductSaleUnit[]>;
+  /** Troca a lista inteira de unidades do produto. */
+  saveProductSaleUnits(productId: string, units: ProductSaleUnitInput[]): Promise<ProductSaleUnit[]>;
   /** Mock: resize/encode do lado do cliente. Real: POST /api/products/:id/photos (multipart) — precisa do produto já existir. */
   uploadProductPhoto(productId: string | null, file: File): Promise<string>;
   getAdminOrders(params?: { status?: OrderStatus; vendorId?: string }): Promise<Order[]>;

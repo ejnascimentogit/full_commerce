@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Category, Product, Promotion, UnitType, Vendor } from "@ecommerce/types";
+import type { Category, Product, ProductSaleUnitInput, Promotion, UnitType, Vendor } from "@ecommerce/types";
 import { useAdminAuth } from "@/lib/admin-auth-context";
-import { apiClient, isPromotionActive } from "@ecommerce/api-client";
+import { apiClient, isPromotionActive, saleUnitsProblems } from "@ecommerce/api-client";
+import { SaleUnitsEditor } from "@/components/produtos/SaleUnitsEditor";
 
 interface ProductFormProps {
   product?: Product;
@@ -37,6 +38,11 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
   const [unitType, setUnitType] = useState<UnitType>(product?.unitType ?? "un");
   const [basePrice, setBasePrice] = useState(product?.basePrice?.toString() ?? "");
   const [salePrice, setSalePrice] = useState(product?.salePrice?.toString() ?? "");
+  // Preço base da força de vendas (app do vendedor). Vazio = o mesmo da loja.
+  const [sellerPrice, setSellerPrice] = useState(product?.sellerPrice?.toString() ?? "");
+  // Unidades de venda (UN, PC, CX...). Só no produto já salvo; o novo nasce com a unidade equivalente ao cadastro.
+  const [saleUnits, setSaleUnits] = useState<ProductSaleUnitInput[] | null>(null);
+  const [saleUnitsChanged, setSaleUnitsChanged] = useState(false);
   const [boxQuantity, setBoxQuantity] = useState(product?.boxQuantity?.toString() ?? "");
   const [isVariableWeight, setIsVariableWeight] = useState(product?.isVariableWeight ?? false);
   const [avgWeight, setAvgWeight] = useState(product?.avgWeight?.toString() ?? "");
@@ -58,6 +64,14 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
   // mexer no cadastro do produto — aqui só avisa se alguma está valendo pra
   // esse produto agora, pra não confundir com o campo "Preço promocional"
   // abaixo (que é o valor gravado direto no produto).
+  useEffect(() => {
+    if (!product) return;
+    apiClient
+      .getProductSaleUnits(product.id)
+      .then((list) => setSaleUnits(list.map(({ id: _id, productId: _p, ...u }) => u)))
+      .catch(() => setSaleUnits(null));
+  }, [product]);
+
   useEffect(() => {
     if (!product) return;
     apiClient.getAdminPromotions().then((promotions) => {
@@ -101,6 +115,13 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saleUnits && saleUnitsChanged) {
+      const problems = saleUnitsProblems(saleUnits);
+      if (problems.length) {
+        setError(problems[0]);
+        return;
+      }
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -123,11 +144,18 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
         stock: Number(stock),
         variants: product?.variants ?? [],
         status,
-        ...(canSetPriceLimits ? { maxDiscountPercent: limitValue(maxDiscountPercent), maxSurchargePercent: limitValue(maxSurchargePercent) } : {}),
+        ...(canSetPriceLimits
+          ? {
+              maxDiscountPercent: limitValue(maxDiscountPercent),
+              maxSurchargePercent: limitValue(maxSurchargePercent),
+              sellerPrice: sellerPrice && Number(sellerPrice) > 0 ? Number(sellerPrice) : null,
+            }
+          : {}),
       };
 
       if (product) {
         await apiClient.updateProduct(product.id, { ...payload, vendorId });
+        if (saleUnits && saleUnitsChanged) await apiClient.saveProductSaleUnits(product.id, saleUnits.map((u, i) => ({ ...u, sort: i })));
       } else {
         await apiClient.createProduct({ ...payload, vendorId });
       }
@@ -298,7 +326,7 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
 
       <div className="grid sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Unidade de venda (preço por)</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Unidade base (estoque e preço de tabela)</label>
           <select value={unitType} onChange={(e) => setUnitType(e.target.value as UnitType)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
             {UNIT_TYPES.map((u) => (
               <option key={u.value} value={u.value}>
@@ -307,7 +335,7 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
             ))}
           </select>
         </div>
-        <Field label="Estoque (na unidade de venda)" value={stock} onChange={setStock} type="number" required />
+        <Field label="Estoque (na unidade base)" value={stock} onChange={setStock} type="number" required />
       </div>
 
       {activePromotion && (
@@ -327,6 +355,43 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
         Esse campo é o preço promocional gravado direto no cadastro — diferente de uma Promoção de campanha (tela Promoções), que se
         aplica automaticamente sem mudar esse valor.
       </p>
+
+      {canSetPriceLimits && (
+        <div className="max-w-xs">
+          <Field label={`Preço força de vendas (R$ por ${unitType})`} value={sellerPrice} onChange={setSellerPrice} type="number" />
+          <p className="text-xs text-slate-400 mt-1">Preço base no app do vendedor. Em branco = o mesmo da loja.</p>
+        </div>
+      )}
+
+      <div>
+        <p className="text-sm font-medium text-slate-700">Unidades e preços</p>
+        <p className="text-xs text-slate-400 mb-2">
+          Como o produto pode ser vendido (UN, PC, CX, KG...). O preço da linha no pedido é quantidade × preço da unidade escolhida; o
+          estoque baixa na unidade base. O pedido passa a usar estas unidades na próxima etapa.
+        </p>
+        {!product ? (
+          <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+            Salve o produto primeiro: ele já nasce com a unidade do cadastro, e aí você adiciona as outras.
+          </p>
+        ) : saleUnits ? (
+          <SaleUnitsEditor
+            units={saleUnits}
+            onChange={(list) => {
+              setSaleUnits(list);
+              setSaleUnitsChanged(true);
+            }}
+            prices={{
+              basePrice: Number(basePrice) || 0,
+              salePrice: salePrice && Number(salePrice) > 0 ? Number(salePrice) : undefined,
+              sellerPrice: sellerPrice && Number(sellerPrice) > 0 ? Number(sellerPrice) : undefined,
+            }}
+            baseUnit={unitType}
+            canSetSellerPrice={canSetPriceLimits}
+          />
+        ) : (
+          <p className="text-xs text-slate-400">Carregando unidades...</p>
+        )}
+      </div>
 
       {canSetPriceLimits && (
         <div>

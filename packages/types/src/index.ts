@@ -295,6 +295,8 @@ export interface Product {
   avgWeight?: number;
   /** Vitrine "Produtos Sazonais" na home — curadoria manual do admin, não calculado. */
   isSeasonal?: boolean;
+  /** Preço base do canal força de vendas (app do vendedor). Vazio = o mesmo da loja. */
+  sellerPrice?: number | null;
   stock: number;
   variants: ProductVariant[];
   status: "active" | "inactive" | "draft";
@@ -943,3 +945,30 @@ export interface Activity {
   /** Junto com sourceType, aponta pra origem exata (quotes.id ou customers.id) -- usado pela propria funcao de geracao pra nao duplicar um card aberto pra mesma origem. */
   sourceRefId?: string;
 }
+
+/** Como sai o preço de uma unidade de venda num canal: fator × preço base, fator × base − %, ou preço próprio. */
+export type SaleUnitPriceMode = "factor" | "discount" | "fixed";
+
+/** Unidade de venda do produto (Produtos → Unidades e preços). O fator é quanto ela vale na unidade base do produto. */
+export interface ProductSaleUnit {
+  id: string;
+  productId: string;
+  /** Sigla: UN, PC, CX, FD, KG... */
+  unit: string;
+  factor: number;
+  variableWeight: boolean;
+  minQty: number;
+  step: number;
+  storeMode: SaleUnitPriceMode;
+  storeDiscountPercent: number;
+  storePrice?: number;
+  sellerMode: SaleUnitPriceMode;
+  sellerDiscountPercent: number;
+  sellerPrice?: number;
+  isDefault: boolean;
+  active: boolean;
+  sort: number;
+}
+
+export type ProductSaleUnitInput = Omit<ProductSaleUnit, "id" | "productId">;
+
