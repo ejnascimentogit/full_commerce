@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { OrderAuthorization, OrderStatus, SalesOrder } from "@ecommerce/types";
 import { OrderTimeline } from "@/components/forca-vendas/OrderTimeline";
+import { ShareOrderButton } from "@/components/forca-vendas/ShareOrderButton";
 import { customerNumber, formatItemQuantity, ORDER_BLOCK_REASON_LABEL, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@ecommerce/api-client";
 import { money } from "@/lib/whatsapp";
 import { useSalesApi } from "@/components/forca-vendas/sales-api-context";
@@ -593,6 +594,9 @@ function PedidosInner() {
               </div>
             )}
             <p className="text-xs text-slate-500 mt-3">Pedido transmitido: alterações só pela empresa.</p>
+            <div className="mt-3">
+              <ShareOrderButton order={open} customerName={open.customerName} />
+            </div>
             <div className="flex gap-2 mt-3">
               <button type="button" onClick={() => setOpenId(null)} className="flex-1 border border-slate-300 rounded-md py-2.5 text-sm font-medium text-slate-700">
                 Fechar

@@ -9,6 +9,13 @@ export interface AppVersion {
 
 export const APP_VENDEDOR_VERSIONS: AppVersion[] = [
   {
+    version: "1.5.0",
+    date: "2026-11-30",
+    notes: [
+      "Botão \"Enviar espelho pelo WhatsApp\" depois de enviar o pedido e no resumo do pedido (aba Pedidos): gera o PDF no celular, mesmo sem internet, e abre o compartilhar para escolher o WhatsApp e o contato.",
+    ],
+  },
+  {
     version: "1.4.1",
     date: "2026-11-30",
     notes: ["Incluir item: sai a linha \"atualizado\" embaixo do estoque."],
