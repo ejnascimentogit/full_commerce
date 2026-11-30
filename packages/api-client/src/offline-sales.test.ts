@@ -263,3 +263,13 @@ describe("bloqueio comercial", () => {
     expect(offlineApi.getState().queue).toEqual([]);
   });
 });
+
+describe("trava por aparelho", () => {
+  it("aparelho não ativado deixa o pedido na fila (igual a sem sinal)", async () => {
+    const { isNetworkError } = await import("./offline-sales");
+    expect(isNetworkError(new Error("DEVICE_NOT_ACTIVATED"))).toBe(true);
+    expect(isNetworkError(new Error("DEVICE_REVOKED"))).toBe(true);
+    expect(isNetworkError(new Error("PRICE_CHANGED"))).toBe(false);
+  });
+});
+

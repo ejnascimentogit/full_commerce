@@ -1,9 +1,11 @@
 "use client";
 
+import { DeviceGate } from "./DeviceGate";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { apiClient, createOfflineSalesApi, leaderModeOn, sellerAppFeatures, userCan, type OfflineSales, type OfflineState } from "@ecommerce/api-client";
+import { apiClient, compareVersions, createOfflineSalesApi, deviceLabel, leaderModeOn, sellerAppFeatures, userCan, type OfflineSales, type OfflineState } from "@ecommerce/api-client";
+import { APP_VENDEDOR_VERSIONS } from "@/lib/app-vendedor-versao";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 import { useStoreBrand } from "@/lib/use-store-brand";
 import { indexedDbStore } from "@/lib/idb-store";
@@ -84,7 +86,8 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
   const [band, setBand] = useState<React.ReactNode>(null);
   // Sobe a cada Sincronizar feito pelo botão: as telas abertas recarregam com os dados novos.
   const [dataVersion, setDataVersion] = useState(0);
-  const isLogin = pathname === "/vendedor/entrar";
+  // Telas abertas sem login: entrar e o link de ativação do aparelho.
+  const isLogin = pathname === "/vendedor/entrar" || pathname === "/vendedor/ativar";
 
   useEffect(() => {
     if (!loading && !user && !isLogin) router.replace("/vendedor/entrar");
@@ -120,11 +123,18 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
   // Modo supervisor/gerente: cargo na Área de vendas + chave da empresa (Configurações -> App de vendas) + permissão de
   // autorizar preço. Ligado, a barra de baixo ganha a aba Autorizar. Lê do que o aparelho guardou (funciona sem internet).
   const [leader, setLeader] = useState(false);
+  // Versão mínima (Configurações -> App de vendas): abaixo dela o app pede para atualizar.
+  const [minVersion, setMinVersion] = useState<string | null>(null);
+  const [trackLocation, setTrackLocation] = useState(false);
+  useHeartbeat(user ? offline : null, trackLocation, offlineState?.lastFullSyncAt);
   useEffect(() => {
     if (!offline || !user) return;
     let alive = true;
     Promise.all([offline.api.getStoreSettings().catch(() => null), offline.api.getSalesMe().catch(() => null)]).then(([settings, me]) => {
-      if (alive) setLeader(leaderModeOn(sellerAppFeatures(settings), me, userCan(user, "pedidos.autorizar")));
+      if (!alive) return;
+      setLeader(leaderModeOn(sellerAppFeatures(settings), me, userCan(user, "pedidos.autorizar")));
+      setMinVersion(settings?.sellerAppMinVersion ?? null);
+      setTrackLocation(sellerAppFeatures(settings).locationTracking);
     });
     return () => {
       alive = false;
@@ -140,6 +150,8 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
   if (loading || !user || !offline) {
     return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Carregando…</div>;
   }
+
+  if (minVersion && compareVersions(APP_VENDEDOR_VERSIONS[0].version, minVersion) < 0) return <UpdateRequired current={APP_VENDEDOR_VERSIONS[0].version} />;
 
   const showNav = !hideNav;
   const isHome = pathname === "/vendedor/inicio";
@@ -173,7 +185,9 @@ export function VendedorShell({ children }: { children: React.ReactNode }) {
             <>
               <OfflineBar offline={offline} state={offlineState} />
               <InstallBanner />
-              <div key={dataVersion}>{children}</div>
+              <DeviceGate>
+                <div key={dataVersion}>{children}</div>
+              </DeviceGate>
             </>
           )}
         </main>
@@ -265,3 +279,79 @@ function VendedorHeader({
     </header>
   );
 }
+
+// Sinal do app para a Equipe em campo: ao abrir, a cada sincronização completa e a cada 5 min com o app aberto e visível.
+// Localização só quando a empresa liga (o celular pede a permissão uma vez). Falhou? Tenta no próximo sinal.
+function useHeartbeat(offline: OfflineSales | null, trackLocation: boolean, lastSyncAt?: string) {
+  useEffect(() => {
+    if (!offline) return;
+    let sending = false;
+    const beat = async () => {
+      if (sending || !navigator.onLine || document.visibilityState !== "visible") return;
+      sending = true;
+      try {
+        let coords: GeolocationCoordinates | null = null;
+        if (trackLocation && "geolocation" in navigator) {
+          coords = await new Promise<GeolocationCoordinates | null>((resolve) =>
+            navigator.geolocation.getCurrentPosition(
+              (p) => resolve(p.coords),
+              () => resolve(null),
+              { timeout: 10_000, maximumAge: 120_000, enableHighAccuracy: false },
+            ),
+          );
+        }
+        await apiClient.sendSellerHeartbeat({
+          appVersion: APP_VENDEDOR_VERSIONS[0].version,
+          lastSyncAt: offline.getState().lastFullSyncAt ?? undefined,
+          deviceLabel: await deviceLabel(),
+          ...(coords ? { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy } : {}),
+        });
+      } catch {
+        /* próximo sinal */
+      } finally {
+        sending = false;
+      }
+    };
+    beat();
+    const timer = window.setInterval(beat, 5 * 60_000);
+    const onVisible = () => document.visibilityState === "visible" && beat();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [offline, trackLocation, lastSyncAt]);
+}
+
+// Versão abaixo da mínima: limpa as telas guardadas e recarrega a versão nova do servidor.
+function UpdateRequired({ current }: { current: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="full-app min-h-screen flex flex-col items-center justify-center px-6 text-center bg-[#021F33] text-white">
+      <p className="text-4xl" aria-hidden>
+        ⬆️
+      </p>
+      <h1 className="text-xl font-bold mt-2">Atualize o app</h1>
+      <p className="text-sm text-white/75 mt-2 max-w-xs">A empresa pediu uma versão mais nova (você está na {current}). Os pedidos guardados no celular não se perdem.</p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            const regs = (await navigator.serviceWorker?.getRegistrations()) ?? [];
+            await Promise.all(regs.map((r) => r.update().catch(() => undefined)));
+            const keys = (await caches?.keys()) ?? [];
+            await Promise.all(keys.filter((k) => k.startsWith("vendedor-")).map((k) => caches.delete(k)));
+          } finally {
+            window.location.reload();
+          }
+        }}
+        className="mt-6 bg-[#00FF7A] text-[#021F33] font-extrabold rounded-lg px-6 py-3 disabled:opacity-50"
+      >
+        {busy ? "Atualizando..." : "Atualizar agora"}
+      </button>
+    </div>
+  );
+}
+

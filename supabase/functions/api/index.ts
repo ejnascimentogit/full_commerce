@@ -131,7 +131,7 @@ async function requireCustomer(c: Context) {
   return data;
 }
 
-async function requireAdmin(c: Context) {
+async function requireAdmin(c: Context, opts: { skipDevice?: boolean } = {}) {
   const user = await bearerUser(c);
   if (!user) throw new ApiError(401, "UNAUTHENTICATED");
   const { data } = await eco().from("admin_users").select("*").eq("auth_user_id", user.id).maybeSingle();
@@ -145,15 +145,66 @@ async function requireAdmin(c: Context) {
     data.profile_permissions = profileError ? [] : profilePermissionList(profile);
   }
   assertChannel(c, data);
+  if (!opts.skipDevice) await assertDevice(c, data);
   return data;
+}
+
+// Aparelho do vendedor: com a trava ligada (Configurações -> App de vendas), a equipe só usa o app com a chave do aparelho
+// ativado pelo link do cadastro do vendedor. Painel (canal adm) e dono da empresa não passam por aqui.
+async function assertDevice(c: Context, admin: Row) {
+  if (admin.role !== "staff" || c.req.header("X-Client-Channel") !== "app") return;
+  const state = await deviceState(c, admin);
+  if (state.status === "revoked") throw new ApiError(403, "DEVICE_REVOKED", "Este aparelho foi desligado. Peça um link novo ao administrador.");
+  if (state.status === "not_activated") throw new ApiError(403, "DEVICE_NOT_ACTIVATED", "Ative este aparelho com o link enviado pelo administrador.");
+}
+
+async function deviceLockOn(companyId: unknown): Promise<boolean> {
+  const { data } = await eco().from("store_settings").select("seller_app").eq("company_id", companyId).maybeSingle();
+  return sellerAppOf(data?.seller_app).deviceLock === true;
+}
+
+async function deviceState(c: Context, admin: Row): Promise<{ lockOn: boolean; status: "ok" | "not_activated" | "revoked" | "not_needed" }> {
+  if (admin.role !== "staff") return { lockOn: false, status: "not_needed" };
+  const lockOn = await deviceLockOn(admin.company_id);
+  if (!lockOn) return { lockOn, status: "not_needed" };
+  const key = c.req.header("X-Device-Key");
+  if (!key) return { lockOn, status: "not_activated" };
+  const { data: dev } = await eco().from("seller_devices").select("id, admin_id, revoked_at, last_seen_at").eq("key_hash", await sha256Hex(key)).maybeSingle();
+  if (!dev || dev.admin_id !== admin.id) return { lockOn, status: "not_activated" };
+  if (dev.revoked_at) return { lockOn, status: "revoked" };
+  if (!dev.last_seen_at || Date.now() - Date.parse(String(dev.last_seen_at)) > 10 * 60_000) {
+    await eco().from("seller_devices").update({ last_seen_at: new Date().toISOString() }).eq("id", dev.id);
+  }
+  return { lockOn, status: "ok" };
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomKey(bytes = 32): string {
+  const a = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// Código de ativação: 8 caracteres sem os que confundem (0/O, 1/I/L), mostrado como K7P4-QX9M.
+const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+function randomCode(): string {
+  const a = crypto.getRandomValues(new Uint8Array(8));
+  const raw = [...a].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+function normalizeCode(code: unknown): string {
+  return String(code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
 // Canal: o painel (ADM) e o app do vendedor mandam o cabeçalho X-Client-Channel. Equipe só entra no canal que a
 // permissão libera (acesso.adm / acesso.app). É controle de entrada; o que protege os dados continuam sendo as
 // permissões por ação e a carteira, conferidas em cada rota.
-function assertChannel(c: Context, admin: Row) {
+function assertChannel(c: Context, admin: Row, forced?: "app" | "adm") {
   if (admin.role !== "staff") return;
-  const channel = c.req.header("X-Client-Channel") === "app" ? "acesso.app" : "acesso.adm";
+  const channel = (forced ?? (c.req.header("X-Client-Channel") === "app" ? "app" : "adm")) === "app" ? "acesso.app" : "acesso.adm";
   if (!staffPermissions(admin).has(channel)) {
     throw new ApiError(
       403,
@@ -583,6 +634,7 @@ function mapSettings(s: Record<string, unknown>) {
     atividadeAutoModoAtribuicao: s.atividade_auto_modo_atribuicao ?? "round_robin_todos",
     atividadeAutoSubconjuntoIds: s.atividade_auto_subconjunto_ids ?? undefined,
     sellerApp: sellerAppOf(s.seller_app),
+    sellerAppMinVersion: s.seller_app_min_version ?? undefined,
     stockSource: stockSourceOf(s.stock_source),
   };
 }
@@ -601,7 +653,7 @@ function stockSourceOf(raw: unknown) {
 }
 
 // App do vendedor: chaves que nascem desligadas (meta, comissão, conta corrente, mensagens). Ver SellerAppFeatures.
-const SELLER_APP_KEYS = ["goals", "commission", "currentAccount", "messages", "supervisorMode", "managerMode", "leaderSellView", "orderOnBehalf"] as const;
+const SELLER_APP_KEYS = ["goals", "commission", "currentAccount", "messages", "supervisorMode", "managerMode", "leaderSellView", "orderOnBehalf", "deviceLock", "locationTracking"] as const;
 function sellerAppOf(raw: unknown) {
   const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return Object.fromEntries(SELLER_APP_KEYS.map((k) => [k, src[k] === true]));
@@ -3631,6 +3683,11 @@ app.patch("/settings", async (c) => {
     const { data: current } = await eco().from("store_settings").select("seller_app").eq("company_id", admin.company_id).single();
     row.seller_app = { ...sellerAppOf(current?.seller_app), ...next };
   }
+  if ("sellerAppMinVersion" in patch) {
+    const v = String(patch.sellerAppMinVersion ?? "").trim();
+    if (v && !/^\d+\.\d+\.\d+$/.test(v)) throw new ApiError(422, "INVALID_INPUT", "Versão no formato 1.6.0.");
+    row.seller_app_min_version = v || null;
+  }
   if ("stockSource" in patch) {
     const next = patch.stockSource;
     if (!next || typeof next !== "object" || !STOCK_SOURCES.includes(String(next.source))) {
@@ -4359,6 +4416,252 @@ app.patch("/admin/sales-team/:id", async (c) => {
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
   if ("adminId" in row || "admin_id" in row) await syncRepLogin(data);
   return c.json(mapSalesPerson(data));
+});
+
+// ---------- Acesso ao app por aparelho (cadastro do vendedor -> Acesso ao app) ----------
+
+const ACTIVATION_HOURS = 48;
+const ACTIVATION_MAX_ATTEMPTS = 5;
+
+function mapDevice(d: Row) {
+  return {
+    id: d.id,
+    label: d.label ?? undefined,
+    activatedAt: d.activated_at,
+    lastSeenAt: d.last_seen_at ?? undefined,
+    revokedAt: d.revoked_at ?? undefined,
+    revokedReason: d.revoked_reason ?? undefined,
+  };
+}
+
+async function salesPersonWithLogin(c: Context, admin: Row) {
+  const { data: person } = await eco().from("sales_people").select("*").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!person) throw new ApiError(404, "NOT_FOUND");
+  return person;
+}
+
+// Situação do acesso de um vendedor: aparelho ativo, link pendente e os últimos aparelhos.
+app.get("/admin/sales-team/:id/access", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const person = await salesPersonWithLogin(c, admin);
+  if (!person.admin_id) return c.json({ lockOn: await deviceLockOn(admin.company_id), device: null, link: null, history: [] });
+  const [{ data: devices }, { data: links }] = await Promise.all([
+    eco().from("seller_devices").select("*").eq("admin_id", person.admin_id).order("activated_at", { ascending: false }).limit(10),
+    eco().from("seller_activation_links").select("*").eq("admin_id", person.admin_id).is("used_at", null).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1),
+  ]);
+  const active = (devices ?? []).find((d) => !d.revoked_at);
+  const link = links?.[0];
+  return c.json({
+    lockOn: await deviceLockOn(admin.company_id),
+    device: active ? mapDevice(active) : null,
+    link: link ? { createdAt: link.created_at, expiresAt: link.expires_at } : null,
+    history: (devices ?? []).filter((d) => d.revoked_at).map(mapDevice),
+  });
+});
+
+// Gera o link de ativação (uso único, 48 h) e o código de 6 dígitos. Links anteriores ainda não usados deixam de valer.
+app.post("/admin/sales-team/:id/activation-link", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const person = await salesPersonWithLogin(c, admin);
+  if (!person.admin_id) throw new ApiError(422, "NO_LOGIN", "Escolha antes o login da equipe deste vendedor.");
+  const now = new Date();
+  await eco().from("seller_activation_links").update({ revoked_at: now.toISOString() }).eq("admin_id", person.admin_id).is("used_at", null).is("revoked_at", null);
+  const token = randomKey(24);
+  const code = randomCode();
+  const expiresAt = new Date(now.getTime() + ACTIVATION_HOURS * 3600_000).toISOString();
+  const { data: row, error } = await eco()
+    .from("seller_activation_links")
+    .insert({
+      company_id: admin.company_id,
+      sales_person_id: person.id,
+      admin_id: person.admin_id,
+      token_hash: await sha256Hex(token),
+      code_hash: await sha256Hex(`code:${normalizeCode(code)}`),
+      created_by: admin.id,
+      expires_at: expiresAt,
+    })
+    .select("id")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  void row;
+  const origin = c.req.header("Origin") ?? ALLOWED_ORIGINS[0];
+  return c.json({ url: `${origin}/vendedor/ativar?t=${token}`, code, expiresAt }, 201);
+});
+
+// Desliga o aparelho ativo do vendedor (perdido, roubado, trocado) e cancela link pendente.
+app.post("/admin/sales-team/:id/device/revoke", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const person = await salesPersonWithLogin(c, admin);
+  if (!person.admin_id) return c.body(null, 204);
+  const now = new Date().toISOString();
+  await eco().from("seller_devices").update({ revoked_at: now, revoked_by: admin.id, revoked_reason: "desligado pelo administrador" }).eq("admin_id", person.admin_id).is("revoked_at", null);
+  await eco().from("seller_activation_links").update({ revoked_at: now }).eq("admin_id", person.admin_id).is("used_at", null).is("revoked_at", null);
+  return c.body(null, 204);
+});
+
+// App: a trava está ligada e este aparelho está liberado? (Lê a chave do cabeçalho X-Device-Key.)
+app.get("/admin/sales/device", async (c) => {
+  const admin = await requireAdmin(c, { skipDevice: true });
+  return c.json(await deviceState(c, admin));
+});
+
+// Link/código de ativação válido (não usado, não vencido, não cancelado). Público: o próprio link/código é a credencial.
+async function activationLinkFrom(body: Row): Promise<Row> {
+  const token = typeof body.token === "string" ? body.token.trim() : "";
+  const code = normalizeCode(body.code);
+  if (!token && code.length !== 8) throw new ApiError(422, "CODE_REQUIRED", "Digite o código de ativação (8 letras e números).");
+  const hash = token ? await sha256Hex(token) : await sha256Hex(`code:${code}`);
+  const { data: link } = await eco().from("seller_activation_links").select("*").eq(token ? "token_hash" : "code_hash", hash).maybeSingle();
+  if (!link) throw new ApiError(422, "INVALID_ACTIVATION", "Código não encontrado. Confira a mensagem do administrador.");
+  if (link.used_at || link.revoked_at || String(link.expires_at) < new Date().toISOString()) {
+    throw new ApiError(422, "ACTIVATION_EXPIRED", "Este link já foi usado ou venceu. Peça um novo ao administrador.");
+  }
+  return link;
+}
+
+async function sellerIdentity(link: Row) {
+  const [{ data: person }, { data: company }] = await Promise.all([
+    link.sales_person_id ? eco().from("sales_people").select("code, erp_code, name").eq("id", link.sales_person_id).maybeSingle() : Promise.resolve({ data: null }),
+    eco().from("companies").select("name").eq("id", link.company_id).maybeSingle(),
+  ]);
+  return {
+    sellerCode: person ? String(person.erp_code ?? "").trim() || String(person.code).padStart(3, "0") : "",
+    sellerName: person?.name ?? "",
+    companyName: company?.name ?? undefined,
+  };
+}
+
+// Sessão do login da equipe sem senha (o aparelho ativado é a identificação): link mágico gerado e confirmado no servidor.
+async function sessionForAdmin(c: Context, adminUser: Row) {
+  if (adminUser.active === false) throw new ApiError(401, "INVALID_CREDENTIALS");
+  const profile = adminUser.profile_id ? await fetchProfile(adminUser.company_id, adminUser.profile_id) : null;
+  if (adminUser.role === "staff" && adminUser.profile_id) adminUser.profile_permissions = profile ? profilePermissionList(profile) : [];
+  // Ativação e entrada pelo aparelho são sempre do app de vendas.
+  assertChannel(c, adminUser, "app");
+  const { data: authUser } = await db().auth.admin.getUserById(adminUser.auth_user_id as string);
+  const email = authUser?.user?.email;
+  if (!email) throw new ApiError(500, "NO_EMAIL");
+  const { data: link, error } = await db().auth.admin.generateLink({ type: "magiclink", email });
+  if (error || !link?.properties?.hashed_token) throw new ApiError(500, "SESSION_ERROR", error?.message);
+  const { data: verified, error: verifyError } = await db().auth.verifyOtp({ type: "magiclink", token_hash: link.properties.hashed_token });
+  if (verifyError || !verified.session) throw new ApiError(500, "SESSION_ERROR", verifyError?.message);
+  return { token: verified.session.access_token, refreshToken: verified.session.refresh_token, adminUser: mapAdminUser(adminUser, profile) };
+}
+
+// Tela do link/da ativação: de quem é (ex.: "1025 · Edimilson Nascimento") antes de ativar.
+app.post("/seller-app/activation/preview", async (c) => {
+  const link = await activationLinkFrom(await c.req.json().catch(() => ({})));
+  return c.json(await sellerIdentity(link));
+});
+
+// Ativa o celular com o link (Android) ou o código (iPhone) e já entra: devolve a chave do aparelho e a sessão.
+// Sem e-mail e senha no app. O aparelho anterior do vendedor é desligado.
+app.post("/seller-app/activate", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const link = await activationLinkFrom(body);
+  const { data: adminUser } = await eco().from("admin_users").select("*").eq("id", link.admin_id).maybeSingle();
+  if (!adminUser) throw new ApiError(422, "INVALID_ACTIVATION", "Login do vendedor não encontrado.");
+  const session = await sessionForAdmin(c, adminUser);
+  const nowIso = new Date().toISOString();
+  const key = randomKey(32);
+  const label = typeof body.label === "string" ? body.label.slice(0, 120) : null;
+  await eco().from("seller_devices").update({ revoked_at: nowIso, revoked_reason: "novo aparelho ativado" }).eq("admin_id", adminUser.id).is("revoked_at", null);
+  const { data: device, error } = await eco()
+    .from("seller_devices")
+    .insert({ company_id: adminUser.company_id, sales_person_id: link.sales_person_id, admin_id: adminUser.id, key_hash: await sha256Hex(key), label, last_seen_at: nowIso })
+    .select("id")
+    .single();
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  await eco().from("seller_activation_links").update({ used_at: nowIso, device_id: device.id }).eq("id", link.id);
+  return c.json({ deviceKey: key, ...session, identity: await sellerIdentity(link) });
+});
+
+// Entrar de novo no celular já ativado (depois de Sair ou se a sessão venceu): a chave do aparelho basta.
+app.post("/seller-app/device-login", async (c) => {
+  const key = c.req.header("X-Device-Key");
+  if (!key) throw new ApiError(401, "DEVICE_NOT_ACTIVATED");
+  const { data: dev } = await eco().from("seller_devices").select("*").eq("key_hash", await sha256Hex(key)).maybeSingle();
+  if (!dev) throw new ApiError(401, "DEVICE_NOT_ACTIVATED", "Este celular não está ativado.");
+  if (dev.revoked_at) throw new ApiError(401, "DEVICE_REVOKED", "Este aparelho foi desligado. Peça um link novo ao administrador.");
+  const { data: adminUser } = await eco().from("admin_users").select("*").eq("id", dev.admin_id).maybeSingle();
+  if (!adminUser) throw new ApiError(401, "DEVICE_NOT_ACTIVATED");
+  const session = await sessionForAdmin(c, adminUser);
+  await eco().from("seller_devices").update({ last_seen_at: new Date().toISOString() }).eq("id", dev.id);
+  return c.json(session);
+});
+
+// ---------- Equipe em campo (Portal de vendas) ----------
+
+// Sinal do app: ao abrir, sincronizar, enviar pedido e a cada 5 min aberto. Localização só com a chave da empresa ligada.
+app.post("/admin/sales/heartbeat", async (c) => {
+  const admin = await requireAnyPerm(c, ["pedidos.criar", "pedidos.autorizar"]);
+  const body = await c.req.json().catch(() => ({}));
+  const { data: settings } = await eco().from("store_settings").select("seller_app").eq("company_id", admin.company_id).maybeSingle();
+  const track = sellerAppOf(settings?.seller_app).locationTracking === true;
+  const num = (v: unknown, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? v : null);
+  const lat = num(body.lat, -90, 90);
+  const lng = num(body.lng, -180, 180);
+  const now = new Date().toISOString();
+  const row: Row = {
+    admin_id: admin.id,
+    company_id: admin.company_id,
+    last_seen_at: now,
+    app_version: typeof body.appVersion === "string" ? body.appVersion.slice(0, 20) : null,
+    device_label: typeof body.deviceLabel === "string" ? body.deviceLabel.slice(0, 120) : null,
+  };
+  if (typeof body.lastSyncAt === "string" && !Number.isNaN(Date.parse(body.lastSyncAt))) row.last_sync_at = body.lastSyncAt;
+  if (track && lat != null && lng != null) Object.assign(row, { lat, lng, accuracy_m: num(body.accuracy, 0, 1e6), located_at: now });
+  const { error } = await eco().from("seller_presence").upsert(row, { onConflict: "admin_id" });
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.body(null, 204);
+});
+
+// Quem vê: administrador vê toda a equipe; supervisor/gerente, quem está abaixo dele na Área de vendas.
+app.get("/admin/sales/field-team", async (c) => {
+  const admin = await requireAnyPerm(c, ["pedidos.autorizar", "pedidos.ver"]);
+  let people: Row[];
+  if (admin.role === "platformAdmin") {
+    const { data } = await eco().from("sales_people").select("*").eq("company_id", admin.company_id).eq("active", true);
+    people = data ?? [];
+  } else {
+    const { data: me } = await eco().from("sales_people").select("*").eq("company_id", admin.company_id).eq("admin_id", admin.id).maybeSingle();
+    people = me ? (await salesHierarchyBelow(admin.company_id as string, me)).filter((p) => p.active !== false) : [];
+  }
+  const adminIds = people.map((p) => p.admin_id as string).filter(Boolean);
+  const startOfDay = new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}T00:00:00-03:00`).toISOString();
+  const [{ data: presence }, { data: orders }] = await Promise.all([
+    adminIds.length ? eco().from("seller_presence").select("*").in("admin_id", adminIds) : Promise.resolve({ data: [] as Row[] }),
+    adminIds.length
+      ? eco().from("orders").select("seller_admin_id, total, status").eq("company_id", admin.company_id).in("seller_admin_id", adminIds).gte("created_at", startOfDay)
+      : Promise.resolve({ data: [] as Row[] }),
+  ]);
+  const byAdmin = new Map((presence ?? []).map((p) => [p.admin_id as string, p]));
+  return c.json(
+    people
+      .sort((a, b) => String(a.role).localeCompare(String(b.role)) || Number(a.code) - Number(b.code))
+      .map((p) => {
+        const pr = p.admin_id ? byAdmin.get(p.admin_id as string) : undefined;
+        const mine = (orders ?? []).filter((o) => o.seller_admin_id === p.admin_id && o.status !== "CANCELLED");
+        return {
+          salesPersonId: p.id,
+          role: p.role,
+          code: p.code,
+          erpCode: p.erp_code ?? undefined,
+          name: p.name,
+          hasLogin: Boolean(p.admin_id),
+          lastSeenAt: pr?.last_seen_at ?? undefined,
+          lastSyncAt: pr?.last_sync_at ?? undefined,
+          appVersion: pr?.app_version ?? undefined,
+          deviceLabel: pr?.device_label ?? undefined,
+          lat: pr?.lat ?? undefined,
+          lng: pr?.lng ?? undefined,
+          accuracy: pr?.accuracy_m != null ? Number(pr.accuracy_m) : undefined,
+          locatedAt: pr?.located_at ?? undefined,
+          todayOrders: mine.length,
+          todayTotal: mine.reduce((t, o) => t + Number(o.total ?? 0), 0),
+        };
+      }),
+  );
 });
 
 // Vendedor trocou de login: os clientes dele passam a ter o novo login como responsável (carteira antiga e Atividades).

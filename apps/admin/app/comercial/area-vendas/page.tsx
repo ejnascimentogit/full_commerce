@@ -6,6 +6,7 @@ import { apiClient } from "@ecommerce/api-client";
 import { AdminShell } from "@/components/AdminShell";
 import { salesCode, salesLabel } from "@/components/SalesRepField";
 import { MetasTab } from "@/components/MetasTab";
+import { SellerAccessSection } from "@/components/forca-vendas/SellerAccessSection";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 
 // Força de vendas -> Área de vendas: gerente -> supervisor -> vendedor. Cada cargo tem o próprio código sequencial, gerado
@@ -189,7 +190,7 @@ export default function AreaVendasPage() {
           <form
             onSubmit={save}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-xl p-5 space-y-3"
+            className="bg-white w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-xl p-5 space-y-3"
             role="dialog"
             aria-label={form.id ? `Editar ${formMeta.label.toLowerCase()}` : `Novo ${formMeta.label.toLowerCase()}`}
           >
@@ -241,6 +242,9 @@ export default function AreaVendasPage() {
               </select>
               <p className="text-xs text-slate-400 mt-1">É com esse login que a pessoa entra no app do vendedor e no painel.</p>
             </div>
+            {form.id && (
+              <SellerAccessSection salesPersonId={form.id} sellerName={form.name} hasLogin={Boolean(byId.get(form.id)?.adminId)} />
+            )}
             {form.id && (
               <label className="flex items-center gap-2 text-sm text-slate-700">
                 <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />

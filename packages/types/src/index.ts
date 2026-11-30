@@ -850,6 +850,8 @@ export interface StoreSettings {
 
   /** App do vendedor: recursos que nascem desligados e cada empresa liga em Configurações -> App de vendas. */
   sellerApp: SellerAppFeatures;
+  /** Versão mínima do app do vendedor: abaixo dela o app pede para atualizar ao abrir. Vazio = sem exigência. */
+  sellerAppMinVersion?: string;
   /** De onde vem o saldo de estoque (Configurações -> Estoque). Padrão: controlado no próprio Full Commerce. */
   stockSource: StockSourceSettings;
 }
@@ -886,6 +888,76 @@ export interface SellerAppFeatures {
   leaderSellView: boolean;
   /** Supervisor/gerente pode digitar pedido no nome do vendedor do cliente (próxima entrega). */
   orderOnBehalf: boolean;
+  /** Trava por aparelho: o app só acessa o servidor no celular ativado pelo link do cadastro do vendedor. */
+  deviceLock: boolean;
+  /** Localização da equipe: o app registra a posição ao abrir, sincronizar, enviar pedido e a cada 5 min aberto. */
+  locationTracking: boolean;
+}
+
+/** De quem é o link/código de ativação (ex.: "1025 · Edimilson Nascimento"). */
+export interface SellerIdentity {
+  sellerCode: string;
+  sellerName: string;
+  companyName?: string;
+}
+
+/** Sinal do app (a cada abertura, sincronização, pedido e 5 min aberto). */
+export interface SellerHeartbeat {
+  appVersion: string;
+  lastSyncAt?: string;
+  deviceLabel?: string;
+  lat?: number;
+  lng?: number;
+  accuracy?: number;
+}
+
+/** Portal de vendas -> Equipe em campo: uma linha por pessoa da equipe abaixo de quem vê. */
+export interface FieldTeamMember {
+  salesPersonId: string;
+  role: "vendedor" | "supervisor" | "gerente";
+  code: number;
+  erpCode?: string;
+  name: string;
+  hasLogin: boolean;
+  lastSeenAt?: string;
+  lastSyncAt?: string;
+  appVersion?: string;
+  deviceLabel?: string;
+  lat?: number;
+  lng?: number;
+  accuracy?: number;
+  locatedAt?: string;
+  todayOrders: number;
+  todayTotal: number;
+}
+
+/** Situação deste aparelho no app do vendedor. not_needed = trava desligada (ou dono da empresa). */
+export interface SellerDeviceState {
+  lockOn: boolean;
+  status: "ok" | "not_activated" | "revoked" | "not_needed";
+}
+
+export interface SellerDevice {
+  id: string;
+  label?: string;
+  activatedAt: string;
+  lastSeenAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+}
+
+/** Cadastro do vendedor -> Acesso ao app. */
+export interface SellerAccess {
+  lockOn: boolean;
+  device: SellerDevice | null;
+  link: { createdAt: string; expiresAt: string } | null;
+  history: SellerDevice[];
+}
+
+export interface SellerActivationLink {
+  url: string;
+  code: string;
+  expiresAt: string;
 }
 
 /** Quem está logado no app, pela Área de vendas (null = sem cadastro lá). */

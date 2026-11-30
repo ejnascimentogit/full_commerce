@@ -9,6 +9,15 @@ export interface AppVersion {
 
 export const APP_VENDEDOR_VERSIONS: AppVersion[] = [
   {
+    version: "1.6.0",
+    date: "2026-11-30",
+    notes: [
+      "Ativação do celular sem e-mail e senha: link só do vendedor (gerado no cadastro dele) mostra \"código · nome\" e ativa com um toque; no iPhone, código de ativação.",
+      "Celular ativado entra com um toque. Com a trava ligada pela empresa, o app só funciona instalado e no celular ativado; pedido feito antes fica na fila.",
+      "Sinal para a Equipe em campo (versão, última sincronização e, se a empresa ligar, localização) e aviso para atualizar quando a empresa exigir versão mínima.",
+    ],
+  },
+  {
     version: "1.5.0",
     date: "2026-11-30",
     notes: [
