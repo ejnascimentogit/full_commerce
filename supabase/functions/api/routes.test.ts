@@ -33,6 +33,8 @@ const EXPECTED: Record<string, string> = {
   "POST /products/:id/photos": P("produtos.editar"),
   "GET /admin/products": PRODUTOS_LOOKUP,
   "GET /admin/products/:id": PRODUTOS_LOOKUP,
+  "GET /admin/products/:id/sale-units": 'requireAnyPerm(["produtos.ver", "pedidos.ver", "pedidos.criar"])',
+  "PUT /admin/products/:id/sale-units": P("produtos.editar"),
   "POST /vendors": P("fornecedores.gerenciar"),
   "PATCH /vendors/:id": P("fornecedores.gerenciar"),
   "POST /regions": "requirePlatformAdmin()",

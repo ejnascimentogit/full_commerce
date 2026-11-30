@@ -522,6 +522,7 @@ function mapProduct(p: Record<string, unknown>, variants: Record<string, unknown
     isVariableWeight: p.is_variable_weight,
     avgWeight: p.avg_weight != null ? Number(p.avg_weight) : undefined,
     isSeasonal: p.is_seasonal ?? false,
+    sellerPrice: p.seller_price != null && Number(p.seller_price) > 0 ? Number(p.seller_price) : undefined,
     stock: p.stock,
     variants: variants.map(mapVariant),
     status: p.status,
@@ -1774,6 +1775,7 @@ app.post("/products", async (c) => {
       is_variable_weight: input.isVariableWeight ?? false,
       avg_weight: input.avgWeight ?? null,
       is_seasonal: input.isSeasonal ?? false,
+      seller_price: admin.role === "vendorAdmin" ? null : priceOrNull(input.sellerPrice),
       // Limites de preço do Novo pedido: fornecedor (vendorAdmin) não define a margem da plataforma.
       max_discount_percent: admin.role === "vendorAdmin" ? null : productLimitValue(input.maxDiscountPercent),
       max_surcharge_percent: admin.role === "vendorAdmin" ? null : productLimitValue(input.maxSurchargePercent),
@@ -1787,6 +1789,8 @@ app.post("/products", async (c) => {
     if (error.code === "23505") throw new ApiError(422, "DUPLICATE_REFERENCE_CODE", "Já existe um produto com esse código de referência do cliente.");
     throw new ApiError(500, "DB_ERROR", error.message);
   }
+  // Produto novo já nasce com a unidade de venda equivalente ao cadastro (o admin ajusta em Unidades e preços).
+  await eco().from("product_sale_units").insert(defaultSaleUnitRows(data));
   return c.json(mapAdminProduct(data));
 });
 
@@ -1833,6 +1837,7 @@ app.patch("/products/:id", async (c) => {
   if (admin.role !== "vendorAdmin") {
     if ("maxDiscountPercent" in patch) row.max_discount_percent = productLimitValue(patch.maxDiscountPercent);
     if ("maxSurchargePercent" in patch) row.max_surcharge_percent = productLimitValue(patch.maxSurchargePercent);
+    if ("sellerPrice" in patch) row.seller_price = priceOrNull(patch.sellerPrice);
   }
 
   const { data, error } = await eco().from("products").update(row).eq("id", c.req.param("id")).eq("company_id", admin.company_id).select("*").single();
@@ -1875,6 +1880,132 @@ app.get("/admin/products/:id", async (c) => {
   if (admin.role === "vendorAdmin" && product.vendor_id !== admin.vendor_id) throw new ApiError(403, "FORBIDDEN");
   const { data: variants } = await eco().from("product_variants").select("*").eq("product_id", product.id);
   return c.json(mapAdminProduct(product, variants ?? []));
+});
+
+// ---------- Admin: unidades de venda do produto (Produtos → Unidades e preços) ----------
+// Cada unidade tem fator sobre a unidade base do produto e o jeito de precificar em cada canal (loja e força de vendas).
+// O PUT troca a lista inteira (o que não vier é apagado). Pedido ainda não usa (Entrega 2).
+
+const SALE_UNIT_MODES = ["factor", "discount", "fixed"];
+
+function mapSaleUnit(u: Row) {
+  const num = (v: unknown) => (v != null ? Number(v) : undefined);
+  return {
+    id: u.id,
+    productId: u.product_id,
+    unit: u.unit,
+    factor: Number(u.factor),
+    variableWeight: u.variable_weight,
+    minQty: Number(u.min_qty),
+    step: Number(u.step),
+    storeMode: u.store_mode,
+    storeDiscountPercent: Number(u.store_discount_percent),
+    storePrice: num(u.store_price),
+    sellerMode: u.seller_mode,
+    sellerDiscountPercent: Number(u.seller_discount_percent),
+    sellerPrice: num(u.seller_price),
+    isDefault: u.is_default,
+    active: u.active,
+    sort: u.sort,
+  };
+}
+
+function defaultSaleUnitRows(p: Row) {
+  const base = { company_id: p.company_id, product_id: p.id };
+  const unitType = String(p.unit_type);
+  const box = Number(p.box_quantity ?? 0);
+  if (p.is_variable_weight) {
+    return [{ ...base, unit: "PC", factor: Number(p.avg_weight) > 0 ? Number(p.avg_weight) : 1, variable_weight: true, is_default: true, sort: 0 }];
+  }
+  if (unitType === "cx") return [{ ...base, unit: "CX", factor: 1, is_default: true, sort: 0 }];
+  const loose = { ...base, unit: unitType.toUpperCase(), factor: 1, step: unitType === "kg" ? 0.001 : 1 };
+  if (box > 1) {
+    const sigla = String(p.master_unit ?? "").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4) || "CX";
+    return [
+      { ...base, unit: sigla, factor: box, is_default: true, sort: 0 },
+      { ...loose, active: false, sort: 1 },
+    ];
+  }
+  return [{ ...loose, is_default: true, sort: 0 }];
+}
+
+async function productForSaleUnits(c: Context, admin: Row) {
+  const { data: product } = await eco().from("products").select("id, company_id, vendor_id").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();
+  if (!product) throw new ApiError(404, "NOT_FOUND");
+  if (admin.role === "vendorAdmin" && product.vendor_id !== admin.vendor_id) throw new ApiError(403, "FORBIDDEN");
+  return product;
+}
+
+app.get("/admin/products/:id/sale-units", async (c) => {
+  const admin = await requireAnyPerm(c, ["produtos.ver", "pedidos.ver", "pedidos.criar"]);
+  const product = await productForSaleUnits(c, admin);
+  const { data, error } = await eco().from("product_sale_units").select("*").eq("product_id", product.id).order("sort").order("factor");
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.json((data ?? []).map(mapSaleUnit));
+});
+
+app.put("/admin/products/:id/sale-units", async (c) => {
+  const admin = await requirePerm(c, "produtos.editar");
+  const product = await productForSaleUnits(c, admin);
+  const body = await c.req.json();
+  const list = Array.isArray(body?.units) ? body.units : null;
+  if (!list || list.length === 0 || list.length > 12) throw new ApiError(422, "INVALID_UNITS", "Envie de 1 a 12 unidades.");
+  const pct = (v: unknown) => Math.max(0, Math.min(99.99, Number(v) || 0));
+  const pos = (v: unknown, d: number) => (Number(v) > 0 ? Math.round(Number(v) * 1000) / 1000 : d);
+  const mode = (v: unknown) => (SALE_UNIT_MODES.includes(String(v)) ? String(v) : "factor");
+  // Fornecedor (vendorAdmin) não mexe no preço da força de vendas — mantém o que já estava (ou fator).
+  const { data: current } = await eco().from("product_sale_units").select("*").eq("product_id", product.id);
+  const before = new Map((current ?? []).map((u) => [`${u.unit}|${Number(u.factor)}`, u]));
+  const seen = new Set<string>();
+  let defaults = 0;
+  const rows = list.map((u: Row, i: number) => {
+    const unit = String(u.unit ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{1,4}$/.test(unit)) throw new ApiError(422, "INVALID_UNIT", `Sigla inválida: ${unit || "(vazia)"}.`);
+    const factor = pos(u.factor, 0);
+    if (!(factor > 0)) throw new ApiError(422, "INVALID_FACTOR", `Fator de ${unit} precisa ser maior que zero.`);
+    const key = `${unit}|${factor}`;
+    if (seen.has(key)) throw new ApiError(422, "DUPLICATE_UNIT", `${unit} com fator ${factor} está repetida.`);
+    seen.add(key);
+    const isDefault = u.isDefault === true && u.active !== false;
+    if (isDefault) defaults++;
+    const prev = before.get(key);
+    const vendorLocked = admin.role === "vendorAdmin";
+    const row: Row = {
+      company_id: admin.company_id,
+      product_id: product.id,
+      unit,
+      factor,
+      variable_weight: u.variableWeight === true,
+      min_qty: pos(u.minQty, 1),
+      step: pos(u.step, 1),
+      store_mode: mode(u.storeMode),
+      store_discount_percent: pct(u.storeDiscountPercent),
+      store_price: priceOrNull(u.storePrice),
+      seller_mode: vendorLocked ? (prev?.seller_mode ?? "factor") : mode(u.sellerMode),
+      seller_discount_percent: vendorLocked ? Number(prev?.seller_discount_percent ?? 0) : pct(u.sellerDiscountPercent),
+      seller_price: vendorLocked ? (prev?.seller_price ?? null) : priceOrNull(u.sellerPrice),
+      is_default: isDefault,
+      active: u.active !== false,
+      sort: i,
+      updated_at: new Date().toISOString(),
+    };
+    if (row.store_mode === "fixed" && row.store_price == null) throw new ApiError(422, "PRICE_REQUIRED", `${unit}: informe o preço próprio da loja.`);
+    if (row.seller_mode === "fixed" && row.seller_price == null) throw new ApiError(422, "PRICE_REQUIRED", `${unit}: informe o preço próprio da força de vendas.`);
+    return row;
+  });
+  if (!rows.some((r: Row) => r.active)) throw new ApiError(422, "NO_ACTIVE_UNIT", "Deixe pelo menos uma unidade ativa.");
+  if (defaults > 1) throw new ApiError(422, "MANY_DEFAULTS", "Só uma unidade pode ser a padrão.");
+  if (defaults === 0) rows[rows.findIndex((r: Row) => r.active)].is_default = true;
+
+  const del = await eco().from("product_sale_units").delete().eq("product_id", product.id);
+  if (del.error) throw new ApiError(500, "DB_ERROR", del.error.message);
+  const { data, error } = await eco().from("product_sale_units").insert(rows).select("*");
+  if (error) {
+    // Volta a lista anterior se a gravação nova falhar.
+    if (current?.length) await eco().from("product_sale_units").insert(current);
+    throw new ApiError(500, "DB_ERROR", error.message);
+  }
+  return c.json((data ?? []).sort((a, b) => a.sort - b.sort).map(mapSaleUnit));
 });
 
 // ---------- Admin: fornecedores ----------
@@ -2287,6 +2418,12 @@ function mapAdminProduct(p: Row, variants: Row[] = []) {
     maxDiscountPercent: p.max_discount_percent != null ? Number(p.max_discount_percent) : undefined,
     maxSurchargePercent: p.max_surcharge_percent != null ? Number(p.max_surcharge_percent) : undefined,
   };
+}
+
+// Preço opcional (preço da força de vendas, preço próprio da unidade): vazio/zero = nulo.
+function priceOrNull(v: unknown): number | null {
+  const n = Number(v);
+  return v != null && v !== "" && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
 }
 
 // Limites próprios do produto vindos do cadastro: vazio/nulo = usa o padrão da empresa.

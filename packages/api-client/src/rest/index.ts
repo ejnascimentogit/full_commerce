@@ -1,3 +1,4 @@
+import type { ProductSaleUnit, ProductSaleUnitInput } from "@ecommerce/types";
 import type {
   AccessAuditEntry,
   AccessProfile,
@@ -275,6 +276,9 @@ function createRestApiClient(baseUrl: string): ApiClient {
       request<Product>("/api/products", { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),
     getAdminProducts: () => request<Product[]>("/api/admin/products", { tokenKey: ADMIN_TOKEN_KEY }),
     getAdminProduct: (id) => request<Product>(`/api/admin/products/${id}`, { tokenKey: ADMIN_TOKEN_KEY }),
+    getProductSaleUnits: (id) => request<ProductSaleUnit[]>(`/api/admin/products/${id}/sale-units`, { tokenKey: ADMIN_TOKEN_KEY }),
+    saveProductSaleUnits: (id, units) =>
+      request<ProductSaleUnit[]>(`/api/admin/products/${id}/sale-units`, { method: "PUT", body: JSON.stringify({ units }), tokenKey: ADMIN_TOKEN_KEY }),
     updateProduct: (id: string, patch: UpdateProductInput) =>
       request<Product>(`/api/products/${id}`, { method: "PATCH", body: JSON.stringify(patch), tokenKey: ADMIN_TOKEN_KEY }),
     uploadProductPhoto: async (productId: string | null, file: File) => {

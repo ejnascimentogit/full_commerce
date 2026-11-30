@@ -1,3 +1,4 @@
+import type { ProductSaleUnit, ProductSaleUnitInput } from "@ecommerce/types";
 import type {
   ApiClient,
   CreateOrderInput,
@@ -163,6 +164,7 @@ import {
 import { receivablesSummary, todayInSaoPaulo } from "../receivables";
 import { deleteDraft as deleteDraftStore, listDrafts, saveDraft as saveDraftStore } from "./order-drafts-store";
 import { customersInPortfolio, lineDiscountPercent, lineNetPrice, salesPriceRange } from "../sales";
+import { saleUnitsProblems } from "../sale-units";
 import {
   clearAdminSession,
   createAdminUser,
@@ -852,6 +854,28 @@ export const mockApiClient: ApiClient = {
     return product;
   },
 
+  async getProductSaleUnits(productId: string): Promise<ProductSaleUnit[]> {
+    await delay();
+    const product = findProductById(productId);
+    if (!product) throw new Error("NOT_FOUND");
+    const saved = listSaleUnits().filter((u) => u.productId === productId);
+    return saved.length ? saved.sort((a, b) => a.sort - b.sort) : defaultSaleUnits(product);
+  },
+
+  async saveProductSaleUnits(productId: string, units: ProductSaleUnitInput[]): Promise<ProductSaleUnit[]> {
+    await delay(200);
+    if (!findProductById(productId)) throw new Error("NOT_FOUND");
+    const problems = saleUnitsProblems(units);
+    if (problems.length) throw new Error(problems[0]);
+    const clean: ProductSaleUnit[] = units.map((u, i) => ({ ...u, unit: u.unit.toUpperCase(), id: `su-${productId}-${i}-${Date.now()}`, productId, sort: i }));
+    if (!clean.some((u) => u.isDefault && u.active)) {
+      const first = clean.find((u) => u.active);
+      clean.forEach((u) => (u.isDefault = u === first));
+    }
+    saveSaleUnitsStore([...listSaleUnits().filter((u) => u.productId !== productId), ...clean]);
+    return clean;
+  },
+
   async updateProduct(id: string, patch: UpdateProductInput): Promise<Product> {
     await delay(300);
     return updateProductStore(id, patch);
@@ -1442,6 +1466,29 @@ function listSalesTeam(): SalesPerson[] {
 function saveSalesTeam(list: SalesPerson[]) {
   if (typeof window === "undefined") memSalesTeam = list;
   else localStorage.setItem(SALES_TEAM_KEY, JSON.stringify(list));
+}
+// Unidades de venda por produto (mock). Produto sem lista salva usa as unidades equivalentes ao cadastro.
+const SALE_UNITS_KEY = "ecommerce.mock.saleUnits";
+let memSaleUnits: ProductSaleUnit[] = [];
+function listSaleUnits(): ProductSaleUnit[] {
+  return typeof window === "undefined" ? memSaleUnits : readJson<ProductSaleUnit[]>(SALE_UNITS_KEY, []);
+}
+function saveSaleUnitsStore(list: ProductSaleUnit[]) {
+  if (typeof window === "undefined") memSaleUnits = list;
+  else localStorage.setItem(SALE_UNITS_KEY, JSON.stringify(list));
+}
+function defaultSaleUnits(p: Product): ProductSaleUnit[] {
+  const blank = { storeMode: "factor" as const, storeDiscountPercent: 0, sellerMode: "factor" as const, sellerDiscountPercent: 0, minQty: 1, step: 1, variableWeight: false, active: true, isDefault: false };
+  const mk = (i: number, over: Partial<ProductSaleUnit>): ProductSaleUnit => ({ ...blank, id: `su-${p.id}-${i}`, productId: p.id, unit: "UN", factor: 1, sort: i, ...over });
+  if (p.isVariableWeight) return [mk(0, { unit: "PC", factor: p.avgWeight && p.avgWeight > 0 ? p.avgWeight : 1, variableWeight: true, isDefault: true })];
+  if (p.unitType === "cx") return [mk(0, { unit: "CX", isDefault: true })];
+  const loose = { unit: p.unitType.toUpperCase(), step: p.unitType === "kg" ? 0.001 : 1 };
+  const box = Number(p.boxQuantity ?? 0);
+  if (box > 1) {
+    const sigla = (p.masterUnit ?? "").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4) || "CX";
+    return [mk(0, { unit: sigla, factor: box, isDefault: true }), mk(1, { ...loose, active: false })];
+  }
+  return [mk(0, { ...loose, isDefault: true })];
 }
 // Metas do mês por vendedor (mock): uma linha por pessoa e mês; 0 = sem meta.
 const SALES_GOALS_KEY = "ecommerce.mock.salesGoals";

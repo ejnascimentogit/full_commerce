@@ -116,3 +116,6 @@ import type { OrderAuthorization as _OrderAuthorization } from "@ecommerce/types
 export function isOrderAuthorization(x: unknown): x is _OrderAuthorization {
   return !!x && typeof x === "object" && (x as { kind?: string }).kind === "authorization";
 }
+
+export { baseEquivalentPrice, baseQuantity, channelBasePrice, saleUnitPrice, saleUnitsProblems, validSaleQuantity } from "./sale-units";
+export type { SaleChannel } from "./sale-units";
