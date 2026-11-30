@@ -41,6 +41,21 @@ const NAV: NavItem[] = [
       { href: "/comercial/mensagens", label: "Mensagens", icon: "💬", platformOnly: true },
     ],
   },
+  // Logística: do pedido liberado à entrega e o estoque. Abas reservadas (em construção) enquanto definimos o conteúdo;
+  // por enquanto só a plataforma vê. As permissões próprias (estoquista, faturista...) entram com cada tela.
+  {
+    href: "/logistica/separacao",
+    label: "Logística",
+    icon: "🚚",
+    children: [
+      { href: "/logistica/separacao", label: "Separação", icon: "📦", platformOnly: true },
+      { href: "/logistica/faturamento", label: "Faturamento", icon: "🧾", platformOnly: true },
+      { href: "/logistica/transporte", label: "Transporte", icon: "🚛", platformOnly: true },
+      { href: "/logistica/devolucao", label: "Devolução", icon: "↩️", platformOnly: true },
+      { href: "/logistica/entrada", label: "Entrada de mercadoria", icon: "📥", platformOnly: true },
+      { href: "/logistica/estoque", label: "Controle de estoque", icon: "📊", platformOnly: true },
+    ],
+  },
   // Força de vendas: o que é da equipe de rua (gerente -> supervisor -> vendedor), separado do Comercial pra poder ser
   // liberado sozinho por perfil. Os endereços continuam em /comercial/... (links antigos seguem funcionando).
   {
