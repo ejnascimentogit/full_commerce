@@ -583,7 +583,21 @@ function mapSettings(s: Record<string, unknown>) {
     atividadeAutoModoAtribuicao: s.atividade_auto_modo_atribuicao ?? "round_robin_todos",
     atividadeAutoSubconjuntoIds: s.atividade_auto_subconjunto_ids ?? undefined,
     sellerApp: sellerAppOf(s.seller_app),
+    stockSource: stockSourceOf(s.stock_source),
   };
+}
+
+// Origem do estoque (Configurações -> Estoque): full (controle aqui), erp (integração) ou spreadsheet (planilha do cliente).
+const STOCK_SOURCES = ["full", "erp", "spreadsheet"];
+const STOCK_ERP_SYSTEMS = ["winthor", "sankhya", "protheus", "omie", "bling", "api", "other"];
+const STOCK_SYNC_MINUTES = [15, 30, 60, 240, 1440];
+function stockSourceOf(raw: unknown) {
+  const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const source = STOCK_SOURCES.includes(String(src.source)) ? String(src.source) : "full";
+  const erpSystem = STOCK_ERP_SYSTEMS.includes(String(src.erpSystem)) ? String(src.erpSystem) : undefined;
+  const erpName = typeof src.erpName === "string" && src.erpName.trim() ? src.erpName.trim().slice(0, 60) : undefined;
+  const syncMinutes = STOCK_SYNC_MINUTES.includes(Number(src.syncMinutes)) ? Number(src.syncMinutes) : undefined;
+  return { source, erpSystem, erpName, syncMinutes };
 }
 
 // App do vendedor: chaves que nascem desligadas (meta, comissão, conta corrente, mensagens). Ver SellerAppFeatures.
@@ -3616,6 +3630,16 @@ app.patch("/settings", async (c) => {
     }
     const { data: current } = await eco().from("store_settings").select("seller_app").eq("company_id", admin.company_id).single();
     row.seller_app = { ...sellerAppOf(current?.seller_app), ...next };
+  }
+  if ("stockSource" in patch) {
+    const next = patch.stockSource;
+    if (!next || typeof next !== "object" || !STOCK_SOURCES.includes(String(next.source))) {
+      throw new ApiError(422, "INVALID_INPUT", "Origem do estoque inválida.");
+    }
+    if (next.source === "erp" && !STOCK_ERP_SYSTEMS.includes(String(next.erpSystem))) {
+      throw new ApiError(422, "INVALID_INPUT", "Escolha o sistema de onde vem o estoque.");
+    }
+    row.stock_source = stockSourceOf(next);
   }
   row.updated_at = new Date().toISOString();
   const { data, error } = await eco().from("store_settings").update(row).eq("company_id", admin.company_id).select("*").single();
