@@ -99,7 +99,7 @@ app.use(
   cors({
     origin: async (origin) => ((await isAllowedOrigin(origin)) ? origin : ALLOWED_ORIGINS[0]),
     allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-Client-Channel"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Client-Channel", "X-Device-Key"],
   }),
 );
 
