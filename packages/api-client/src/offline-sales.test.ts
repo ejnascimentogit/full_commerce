@@ -71,6 +71,42 @@ function setup() {
   return { api, store, offlineApi };
 }
 
+describe("estoque no aparelho", () => {
+  it("pedido sem sinal já desconta o estoque guardado; com sinal, desconta e baixa tudo de novo do servidor", async () => {
+    const { api, offlineApi } = setup();
+    let up = true;
+    api.getSalesProducts.mockImplementation(() =>
+      up ? Promise.resolve([{ id: "p1", name: "Arroz", stock: 10, unitType: "un", isVariableWeight: false }] as never) : (offline() as never),
+    );
+    await offlineApi.api.getSalesProducts();
+
+    api.setOnline(false);
+    up = false;
+    await offlineApi.api.createAdminOrder(input({ items: [{ productId: "p1", quantity: 3, discountPercent: 0 }] }));
+    expect((await offlineApi.api.getSalesProducts())[0].stock).toBe(7);
+
+    api.setOnline(true);
+    up = true;
+    api.getSalesSync.mockClear();
+    await offlineApi.api.createAdminOrder(input({ items: [{ productId: "p1", quantity: 2, discountPercent: 0 }] }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.getSalesSync).toHaveBeenCalled();
+  });
+
+  it("produto por caixa desconta caixas × unidades da caixa", async () => {
+    const { api, offlineApi } = setup();
+    let up = true;
+    api.getSalesProducts.mockImplementation(() =>
+      up ? Promise.resolve([{ id: "p1", name: "Leite", stock: 54, unitType: "un", boxQuantity: 27, isVariableWeight: false }] as never) : (offline() as never),
+    );
+    await offlineApi.api.getSalesProducts();
+    api.setOnline(false);
+    up = false;
+    await offlineApi.api.createAdminOrder(input({ items: [{ productId: "p1", quantity: 1, discountPercent: 0 }] }));
+    expect((await offlineApi.api.getSalesProducts())[0].stock).toBe(27);
+  });
+});
+
 describe("app do vendedor sem internet", () => {
   it("reconhece falha de rede", () => {
     expect(isNetworkError(new TypeError("Failed to fetch"))).toBe(true);

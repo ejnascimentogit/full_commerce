@@ -1,4 +1,5 @@
-import type { CreateAdminOrderInput, Order, OrderAuthorization, OrderDraft, OrderDraftData, OrderIssue, SalesSnapshot } from "@ecommerce/types";
+import type { CreateAdminOrderInput, Order, OrderAuthorization, OrderDraft, OrderDraftData, OrderIssue, SalesProduct, SalesSnapshot } from "@ecommerce/types";
+import { packSizeOf } from "./domain";
 import type { ApiClient } from "./types";
 
 // App do vendedor sem internet. Embrulha as chamadas da força de vendas:
@@ -259,6 +260,10 @@ export function createOfflineSalesApi(options: {
         if (order) {
           await markOnline();
           await dropLocalDraft(withId.draftId);
+          // Pedido gravado: baixa o estoque no aparelho na hora e busca tudo atualizado em segundo plano (estoque,
+          // pedidos, financeiro), sem segurar a tela. Pedido que foi para autorização não mexe no estoque.
+          if (!("kind" in order && order.kind === "authorization")) await takeLocalStock(withId);
+          void downloadAll().catch(() => undefined);
         }
         return order;
       } catch (err) {
@@ -273,10 +278,26 @@ export function createOfflineSalesApi(options: {
         };
         await saveQueue([...state.queue.filter((q) => q.id !== entry.id), entry]);
         await dropLocalDraft(withId.draftId);
+        // Sem sinal: o pedido fica na fila, mas o estoque do aparelho já desconta pra o vendedor não vender de novo.
+        await takeLocalStock(withId);
         return queuedPlaceholder(entry);
       }
     },
   };
+
+  // Desconta do estoque guardado no aparelho as quantidades do pedido (na unidade do produto: embalagem × tamanho).
+  // A próxima sincronização traz o número real do servidor e substitui este.
+  async function takeLocalStock(input: CreateAdminOrderInput) {
+    const entry = await store.get<CacheEntry<SalesProduct[]>>(k("cache:products"));
+    if (!entry?.value?.length) return;
+    const byId = new Map(input.items.map((i) => [i.productId, i.quantity]));
+    const value = entry.value.map((p) => {
+      const q = byId.get(p.id);
+      if (!q) return p;
+      return { ...p, stock: Math.max(0, Math.round((p.stock - q * packSizeOf(p)) * 1000) / 1000) };
+    });
+    await store.set(k("cache:products"), { ...entry, value });
+  }
 
   async function dropLocalDraft(draftId?: string) {
     if (!draftId) return;
@@ -348,6 +369,8 @@ export function createOfflineSalesApi(options: {
       }
       await markOnline();
       if (state.needsLogin) patch({ needsLogin: false });
+      // Subiu pedido da fila: busca estoque, pedidos e financeiro atualizados (quando não é o Sincronizar, que já baixa).
+      if (result.sent > 0 && !fullSyncing) void downloadAll().catch(() => undefined);
       return result;
     } catch (err) {
       if (!isNetworkError(err)) throw err;
