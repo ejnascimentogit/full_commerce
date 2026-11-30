@@ -1,5 +1,6 @@
 "use client";
 
+import { ShareOrderButton } from "./ShareOrderButton";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type {
@@ -278,7 +279,10 @@ export function NovoPedidoFlow({
               ? `${customerDisplayName(step.customer)} · ${money(step.order.total)}. Sem internet agora: ele vai sozinho quando o sinal voltar.`
               : `${customerDisplayName(step.customer)} · ${step.order.items.length} ${step.order.items.length === 1 ? "item" : "itens"} · ${money(step.order.total)}`}
           </p>
-          <div className="flex flex-col sm:flex-row gap-2 justify-center mt-5">
+          <div className="mt-5 max-w-sm mx-auto">
+            <ShareOrderButton order={step.order} customerName={customerDisplayName(step.customer)} phone={step.customer.phone} />
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2 justify-center mt-2">
             <Link
               href={step.order.queued ? orderHref({ ...step.order, id: "" }) : orderHref(step.order)}
               className="border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium px-4 py-2.5 rounded-md"
