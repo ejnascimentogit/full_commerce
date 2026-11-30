@@ -119,7 +119,7 @@ export function FichaCliente({
             <Field label="Razão social" value={customer.businessName} />
             {customer.documentType === "cnpj" && <Field label="Nome fantasia" value={customer.tradeName} />}
             {customer.documentType === "cnpj" && <Field label="Inscrição estadual" value={customer.stateRegistration} />}
-            <Field label={customer.documentType === "cnpj" ? "Contato" : "Nome"} value={customer.name} />
+            <Field label="Contato" value={customer.name} />
             <Field label="E-mail" value={customer.email} />
             <Field label="Telefone" value={customer.phone ? formatPhone(customer.phone) : undefined} />
             <Field label="Código de referência" value={customer.referenceCode} />
