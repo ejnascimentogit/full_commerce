@@ -547,7 +547,7 @@ function EditCustomerModal({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">
-                  {docType === "cnpj" ? "Contato" : "Nome"}
+                  Contato
                 </label>
                 <input
                   value={name}
@@ -1172,7 +1172,7 @@ function NewCustomerModal({
         <div className="grid md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
-              {documentType === "cnpj" ? "Contato" : "Nome completo"}
+              Contato
             </label>
             <input
               required
