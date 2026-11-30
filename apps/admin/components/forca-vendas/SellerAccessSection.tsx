@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { SellerAccess, SellerActivationLink } from "@ecommerce/types";
 import { apiClient } from "@ecommerce/api-client";
 
-// Cadastro do vendedor -> Acesso ao app: aparelho ativado, gerar link (uso único, 48 h, com código para o iPhone) e
+// Cadastro do vendedor -> Acesso ao app: aparelho ativado, gerar link (uso único, 48 h, com código de ativação) e
 // desligar o aparelho. Com a trava ligada (Configurações -> App de vendas), o app só funciona no celular ativado.
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
 
@@ -56,7 +56,7 @@ export function SellerAccessSection({ salesPersonId, sellerName, hasLogin }: { s
   }
 
   const message = link
-    ? `Olá, ${sellerName.split(" ")[0]}! Este é o seu link para ativar o app de vendas (vale para um celular, até ${when(link.expiresAt)}):\n${link.url}\n\nNo iPhone, digite o código: ${link.code}\n\nNão repasse este link.`
+    ? `Olá, ${sellerName.split(" ")[0]}! Este é o seu link para ativar o app de vendas (vale para um celular, até ${when(link.expiresAt)}):\n${link.url}\n\nCódigo de ativação: ${link.code}\n\nNão repasse este link nem o código.`
     : "";
 
   return (
@@ -88,7 +88,7 @@ export function SellerAccessSection({ salesPersonId, sellerName, hasLogin }: { s
               <p className="font-semibold text-emerald-800">Link gerado (uso único, vence {when(link.expiresAt)})</p>
               <p className="mt-1 break-all text-slate-700">{link.url}</p>
               <p className="mt-1 text-slate-700">
-                Código para iPhone: <b className="tracking-widest text-sm">{link.code}</b>
+                Código de ativação: <b className="tracking-widest text-sm">{link.code}</b> <span className="text-slate-500">(o iPhone pede)</span>
               </p>
               <div className="flex gap-2 mt-2">
                 <button type="button" onClick={() => navigator.clipboard?.writeText(message).then(() => setMsg("Mensagem copiada."))} className="border border-slate-300 bg-white rounded-md px-3 py-1.5">

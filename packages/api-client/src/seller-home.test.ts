@@ -17,6 +17,7 @@ describe("sellerAppFeatures", () => {
       leaderSellView: false,
       orderOnBehalf: false,
       deviceLock: false,
+      locationTracking: false,
     });
     expect(sellerAppFeatures({ sellerApp: { goals: true } as never }).goals).toBe(true);
   });
@@ -108,5 +109,14 @@ describe("leaderModeOn", () => {
     expect(leaderModeOn({ ...f, managerMode: true }, { role: "gerente" }, true)).toBe(true);
     expect(leaderModeOn(f, { role: "vendedor" }, true)).toBe(false);
     expect(leaderModeOn(f, null, true)).toBe(false);
+  });
+});
+
+describe("compareVersions", () => {
+  it("compara por número, não por texto", async () => {
+    const { compareVersions } = await import("./seller-home");
+    expect(compareVersions("1.10.0", "1.9.9")).toBeGreaterThan(0);
+    expect(compareVersions("1.6.0", "1.6.0")).toBe(0);
+    expect(compareVersions("1.5.2", "1.6.0")).toBeLessThan(0);
   });
 });

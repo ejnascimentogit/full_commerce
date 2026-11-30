@@ -1,4 +1,4 @@
-import type { SellerAccess, SellerActivationLink, SellerDeviceState } from "@ecommerce/types";
+import type { FieldTeamMember, SellerAccess, SellerActivationLink, SellerDeviceState, SellerHeartbeat, SellerIdentity } from "@ecommerce/types";
 import type { ProductSaleUnit, ProductSaleUnitInput } from "@ecommerce/types";
 import type {
   Activity,
@@ -331,8 +331,16 @@ export interface ApiClient {
   getSalesMe(): Promise<SalesMe | null>;
   /** App: a trava por aparelho está ligada e este aparelho está liberado? */
   getSellerDeviceState(): Promise<SellerDeviceState>;
-  /** App instalado e logado: troca o link (token) ou o código de 6 dígitos pela chave do aparelho (guardada no celular). */
-  activateSellerDevice(input: { token?: string; code?: string; label?: string }): Promise<void>;
+  /** De quem é o link/código de ativação, antes de ativar. */
+  previewSellerActivation(input: { token?: string; code?: string }): Promise<SellerIdentity>;
+  /** Ativa este celular com o link ou o código e já entra (sem e-mail e senha). Guarda a chave do aparelho. */
+  activateSellerDevice(input: { token?: string; code?: string; label?: string }): Promise<{ adminUser: AdminUser; identity: SellerIdentity }>;
+  /** Entra de novo no celular já ativado (a chave do aparelho basta). */
+  sellerDeviceLogin(): Promise<AdminUser>;
+  /** Sinal do app: versão, última sincronização e, se a empresa ligou, a localização. */
+  sendSellerHeartbeat(input: SellerHeartbeat): Promise<void>;
+  /** Portal de vendas -> Equipe em campo. */
+  getFieldTeam(): Promise<FieldTeamMember[]>;
   /** Cadastro do vendedor -> Acesso ao app (só o administrador). */
   getSellerAccess(salesPersonId: string): Promise<SellerAccess>;
   createSellerActivationLink(salesPersonId: string): Promise<SellerActivationLink>;

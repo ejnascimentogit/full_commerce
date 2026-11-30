@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { SellerAppFeatures } from "@ecommerce/types";
 import { apiClient, sellerAppFeatures } from "@ecommerce/api-client";
 import { CollapsibleSection } from "./CollapsibleSection";
+import { APP_VENDEDOR_VERSIONS } from "@/lib/app-vendedor-versao";
 
 // Configurações -> App de vendas: recursos do app do vendedor que nascem desligados. Desligado = o card some do app.
 // Só a meta já funciona (cadastro em Força de vendas -> Área de vendas -> Metas); as outras chaves ficam prontas para as
@@ -30,6 +31,12 @@ const ITEMS: { key: keyof SellerAppFeatures; label: string; hint: string; ready:
     key: "deviceLock",
     label: "Trava por aparelho",
     hint: "O app só funciona no celular ativado pelo link do cadastro do vendedor (Área de vendas → vendedor → Acesso ao app). Ligue depois de mandar o link para a equipe: quem não ativou fica bloqueado até ativar.",
+    ready: true,
+  },
+  {
+    key: "locationTracking",
+    label: "Localização da equipe",
+    hint: "O app registra onde o vendedor está ao abrir, sincronizar, enviar pedido e a cada 5 min com o app aberto (Portal de vendas → Equipe em campo). O celular pede permissão uma vez. Avise a equipe antes de ligar (LGPD).",
     ready: true,
   },
   {
@@ -99,6 +106,56 @@ export function AppVendasSection() {
         </ul>
       )}
       {message && <p className={`text-sm mt-3 ${message.ok ? "text-green-700" : "text-red-700"}`}>{message.text}</p>}
+      <MinVersionField />
     </CollapsibleSection>
   );
 }
+
+// Versão mínima do app: quem estiver abaixo é obrigado a atualizar ao abrir. Use depois de publicar uma correção (ou ao
+// voltar para uma versão anterior, baixe o número junto).
+function MinVersionField() {
+  const [value, setValue] = useState<string | null>(null);
+  const [saved, setSaved] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    apiClient
+      .getStoreSettings()
+      .then((s) => {
+        setValue(s.sellerAppMinVersion ?? "");
+        setSaved(s.sellerAppMinVersion ?? "");
+      })
+      .catch(() => setValue(""));
+  }, []);
+  if (value === null) return null;
+  const valid = value === "" || /^\d+\.\d+\.\d+$/.test(value);
+  return (
+    <div className="mt-4 border border-slate-200 rounded-lg px-4 py-3">
+      <label htmlFor="min-version" className="block text-sm font-medium text-slate-800">
+        Versão mínima do app
+      </label>
+      <p className="text-xs text-slate-500">Abaixo dela, o app pede para atualizar ao abrir. A mais nova hoje é a {APP_VENDEDOR_VERSIONS[0].version}. Vazio = sem exigência.</p>
+      <div className="flex gap-2 mt-2">
+        <input id="min-version" value={value} onChange={(e) => setValue(e.target.value.trim())} placeholder="ex.: 1.6.0" className="w-32 border border-slate-300 rounded-md px-3 py-1.5 text-sm" />
+        <button
+          type="button"
+          disabled={!valid || value === saved}
+          onClick={async () => {
+            try {
+              const s = await apiClient.updateStoreSettings({ sellerAppMinVersion: value });
+              setSaved(s.sellerAppMinVersion ?? "");
+              setMsg("Versão mínima salva.");
+            } catch {
+              setMsg("Não foi possível salvar.");
+            }
+          }}
+          className="bg-brand-600 text-white text-sm rounded-md px-3 py-1.5 disabled:opacity-40"
+        >
+          Salvar
+        </button>
+      </div>
+      {!valid && <p className="text-xs text-amber-700 mt-1">Use o formato 1.6.0.</p>}
+      {msg && <p className="text-xs text-slate-600 mt-1">{msg}</p>}
+    </div>
+  );
+}
+

@@ -7,12 +7,13 @@ import { AdminShell } from "@/components/AdminShell";
 import { AutorizacaoTab } from "@/components/portal/AutorizacaoTab";
 import { GestaoVendasTab } from "@/components/portal/GestaoVendasTab";
 import { AppVendedorTab } from "@/components/portal/AppVendedorTab";
+import { EquipeCampoTab } from "@/components/portal/EquipeCampoTab";
 import { useAdminAuth } from "@/lib/admin-auth-context";
 
 // Comercial -> Portal de vendas: Autorização (bloqueio comercial de preço), Gestão de vendas (vendas e rankings) e App do
 // vendedor (link, QR Code e versões).
 // A liberação financeira fica no Financeiro (separação de funções: quem autoriza preço não libera crédito).
-type Aba = "autorizacao" | "gestao" | "app";
+type Aba = "autorizacao" | "gestao" | "campo" | "app";
 
 function PortalInner() {
   const { user } = useAdminAuth();
@@ -23,6 +24,8 @@ function PortalInner() {
   const tabs: [Aba, string, boolean][] = [
     ["autorizacao", "Autorização", canAuthorize],
     ["gestao", "Gestão de vendas", canSee],
+    // Último sinal do app, sincronização, versão e localização da equipe abaixo de quem vê.
+    ["campo", "Equipe em campo", canAuthorize || canSee],
     // Link do app do vendedor (QR Code, WhatsApp) e versões: quem digita pedido ou gerencia a equipe.
     ["app", "App do vendedor", canSee || userCan(user, "pedidos.criar")],
   ];
@@ -55,6 +58,8 @@ function PortalInner() {
         <AutorizacaoTab />
       ) : aba === "app" ? (
         <AppVendedorTab />
+      ) : aba === "campo" ? (
+        <EquipeCampoTab />
       ) : (
         <GestaoVendasTab />
       )}

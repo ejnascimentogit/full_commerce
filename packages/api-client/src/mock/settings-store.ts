@@ -66,6 +66,7 @@ function seedSettings(): StoreSettings {
       leaderSellView: false,
       orderOnBehalf: false,
       deviceLock: false,
+      locationTracking: false,
     },
     stockSource: { source: "full" },
   };

@@ -11,6 +11,8 @@ interface AdminAuthContextValue {
   register: (input: { name: string; email: string; password: string }) => Promise<void>;
   /** keepSignedIn: app do vendedor (renova o acesso sozinho e guarda o usuário pra abrir sem internet). */
   login: (email: string, password: string, options?: { keepSignedIn?: boolean }) => Promise<void>;
+  /** App do vendedor: entrou pelo aparelho ativado (link/código ou chave do aparelho), sem e-mail e senha. */
+  acceptSession: (user: AdminUser) => void;
   resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -82,6 +84,10 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         const logged = await apiClient.adminLogin(email, password, options);
         setUser(logged);
         if (options?.keepSignedIn) rememberVendedorUser(logged);
+      },
+      acceptSession: (logged) => {
+        setUser(logged);
+        rememberVendedorUser(logged);
       },
       resetPassword: async (email) => apiClient.resetAdminPassword(email),
       logout: async () => {

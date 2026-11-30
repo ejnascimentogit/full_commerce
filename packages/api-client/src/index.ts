@@ -63,7 +63,7 @@ export {
 } from "./receivables";
 export type { ReceivableSituation } from "./receivables";
 export { createOfflineSalesApi, issuesFromError, isNetworkError, memoryStore } from "./offline-sales";
-export { compactMoney, DEFAULT_SELLER_APP, goalProgress, leaderModeOn, sellerAppFeatures, sellerHomeSummary, spDate, weekSeries } from "./seller-home";
+export { compactMoney, DEFAULT_SELLER_APP, goalProgress, leaderModeOn, sellerAppFeatures, sellerHomeSummary, spDate, weekSeries, compareVersions } from "./seller-home";
 export type { GoalProgress, HomeStage, SellerHomeSummary, WeekDay, WeekSeries } from "./seller-home";
 export type { KeyValueStore, OfflineSales, OfflineState, QueuedOrder, QueuedResult, QueueMeta, SalesApi, SyncResult } from "./offline-sales";
 export {

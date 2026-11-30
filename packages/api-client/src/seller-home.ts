@@ -13,7 +13,19 @@ export const DEFAULT_SELLER_APP: SellerAppFeatures = {
   leaderSellView: false,
   orderOnBehalf: false,
   deviceLock: false,
+  locationTracking: false,
 };
+
+/** Compara versões "1.6.0": negativo se a < b, zero se iguais, positivo se a > b. */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(".").map((n) => Number(n) || 0);
+  const pb = b.split(".").map((n) => Number(n) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
 
 /** Modo supervisor/gerente ligado para esta pessoa: cargo na Área de vendas + chave da empresa + permissão de autorizar. */
 export function leaderModeOn(features: SellerAppFeatures, me: { role: string } | null | undefined, canAuthorize: boolean): boolean {

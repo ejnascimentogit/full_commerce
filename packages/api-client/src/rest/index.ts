@@ -1,4 +1,4 @@
-import type { SellerAccess, SellerActivationLink, SellerDeviceState } from "@ecommerce/types";
+import type { FieldTeamMember, SellerAccess, SellerActivationLink, SellerDeviceState, SellerIdentity } from "@ecommerce/types";
 import { getDeviceKey, setDeviceKey } from "../device-key";
 import type { ProductSaleUnit, ProductSaleUnitInput } from "@ecommerce/types";
 import type {
@@ -130,7 +130,7 @@ function createRestApiClient(baseUrl: string): ApiClient {
         // Canal (painel ou app do vendedor): o servidor só deixa entrar quem tem acesso.adm / acesso.app.
         ...(path.startsWith("/api/admin") ? { "X-Client-Channel": clientChannel() } : {}),
         // Trava por aparelho: o app manda a chave do celular ativado (o painel não manda).
-        ...(path.startsWith("/api/admin") && clientChannel() === "app" && getDeviceKey() ? { "X-Device-Key": getDeviceKey()! } : {}),
+        ...((path.startsWith("/api/admin") && clientChannel() === "app") || path.startsWith("/api/seller-app") ? (getDeviceKey() ? { "X-Device-Key": getDeviceKey()! } : {}) : {}),
         ...rest.headers,
       },
     });
@@ -365,10 +365,29 @@ function createRestApiClient(baseUrl: string): ApiClient {
     getSalesGoal: () => request<SalesGoal | null>("/api/admin/sales/goal", { tokenKey: ADMIN_TOKEN_KEY }),
     getSalesMe: () => request<SalesMe | null>("/api/admin/sales/me", { tokenKey: ADMIN_TOKEN_KEY }),
     getSellerDeviceState: () => request<SellerDeviceState>("/api/admin/sales/device", { tokenKey: ADMIN_TOKEN_KEY }),
+    previewSellerActivation: (input) => request<SellerIdentity>("/api/seller-app/activation/preview", { method: "POST", body: JSON.stringify(input) }),
     activateSellerDevice: async (input) => {
-      const r = await request<{ deviceKey: string }>("/api/admin/sales/device/activate", { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY });
-      if (r?.deviceKey) setDeviceKey(r.deviceKey);
+      const r = await request<{ deviceKey: string; token: string; refreshToken: string; adminUser: AdminUser; identity: SellerIdentity }>("/api/seller-app/activate", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+      if (!r) throw new Error("INVALID_ACTIVATION");
+      setDeviceKey(r.deviceKey);
+      setToken(ADMIN_TOKEN_KEY, r.token);
+      setToken(ADMIN_REFRESH_KEY, r.refreshToken);
+      return { adminUser: r.adminUser, identity: r.identity };
     },
+    sellerDeviceLogin: async () => {
+      const r = await request<{ token: string; refreshToken: string; adminUser: AdminUser } | null>("/api/seller-app/device-login", { method: "POST" });
+      if (!r) throw new Error("DEVICE_NOT_ACTIVATED");
+      setToken(ADMIN_TOKEN_KEY, r.token);
+      setToken(ADMIN_REFRESH_KEY, r.refreshToken);
+      return r.adminUser;
+    },
+    sendSellerHeartbeat: async (input) => {
+      await request<null>("/api/admin/sales/heartbeat", { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY });
+    },
+    getFieldTeam: () => request<FieldTeamMember[]>("/api/admin/sales/field-team", { tokenKey: ADMIN_TOKEN_KEY }),
     getSellerAccess: (id) => request<SellerAccess>(`/api/admin/sales-team/${id}/access`, { tokenKey: ADMIN_TOKEN_KEY }),
     createSellerActivationLink: (id) =>
       request<SellerActivationLink>(`/api/admin/sales-team/${id}/activation-link`, { method: "POST", tokenKey: ADMIN_TOKEN_KEY }),
