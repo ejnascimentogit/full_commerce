@@ -9,6 +9,13 @@ export interface AppVersion {
 
 export const APP_VENDEDOR_VERSIONS: AppVersion[] = [
   {
+    version: "1.4.0",
+    date: "2026-11-30",
+    notes: [
+      "Tela de incluir item compacta: foto, código e nome em cima; unidade, quantidade, preço e desconto numa linha; estoque e total do item embaixo.",
+    ],
+  },
+  {
     version: "1.3.1",
     date: "2026-11-29",
     notes: [
