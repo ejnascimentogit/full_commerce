@@ -6,13 +6,25 @@ import { AdminShell } from "@/components/AdminShell";
 
 export type SubTab = { href: string; label: string };
 
-// Tela reservada da área de Logística: mostra o que ela vai fazer enquanto definimos e construímos o conteúdo.
-export function EmConstrucao({ title, intro, items, tabs }: { title: string; intro: string; items: string[]; tabs?: SubTab[] }) {
+// Tela reservada (Logística, Marketing...): mostra o que ela vai fazer enquanto definimos e construímos o conteúdo.
+export function EmConstrucao({
+  title,
+  intro,
+  items,
+  tabs,
+  section = "Logística",
+}: {
+  title: string;
+  intro: string;
+  items: string[];
+  tabs?: SubTab[];
+  section?: string;
+}) {
   const pathname = usePathname();
   return (
     <AdminShell>
     <div className="max-w-3xl">
-      <p className="text-xs font-semibold uppercase tracking-[.08em] text-brand-700">Logística</p>
+      <p className="text-xs font-semibold uppercase tracking-[.08em] text-brand-700">{section}</p>
       <h1 className="text-2xl font-bold text-slate-900 mt-1">{title}</h1>
       {tabs && (
         <nav className="mt-4 flex gap-1 border-b border-slate-200">

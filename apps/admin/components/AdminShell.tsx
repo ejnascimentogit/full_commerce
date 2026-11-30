@@ -56,6 +56,8 @@ const NAV: NavItem[] = [
       { href: "/logistica/estoque", label: "Controle de estoque", icon: "📊", platformOnly: true },
     ],
   },
+  // Marketing: Instagram e redes sociais. Aba reservada (em construção), por enquanto só a plataforma vê.
+  { href: "/marketing", label: "Marketing", icon: "📣", platformOnly: true },
   // Força de vendas: o que é da equipe de rua (gerente -> supervisor -> vendedor), separado do Comercial pra poder ser
   // liberado sozinho por perfil. Os endereços continuam em /comercial/... (links antigos seguem funcionando).
   {
