@@ -53,6 +53,8 @@ export {
 export type { BrandPalette, ShippingSettings } from "./domain";
 export { findByDocument, formatCPF, formatCNPJ, formatDocument, isValidCPF, isValidCNPJ, isValidDocument, onlyDigits } from "./documents";
 export { lookupCep, formatCep } from "./cep";
+export { lookupCnpj } from "./cnpj";
+export type { CnpjData } from "./cnpj";
 export { customerNumber } from "./customer-code";
 export {
   daysBetween,

@@ -1,0 +1,69 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { lookupCnpj } from "./cnpj";
+
+const CNPJ_VALIDO = "11.222.333/0001-81";
+
+describe("lookupCnpj", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("não chama a rede com CNPJ incompleto ou inválido", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await lookupCnpj("123")).toBeNull();
+    expect(await lookupCnpj("11.111.111/1111-11")).toBeNull();
+    expect(await lookupCnpj("")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("mapeia os dados da Receita e normaliza os campos", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        razao_social: "STUDIO OPTICO LTDA",
+        nome_fantasia: "Studio Óptico",
+        email: "CONTATO@STUDIO.COM.BR",
+        ddd_telefone_1: "8133334444",
+        cep: "50030230",
+        descricao_tipo_de_logradouro: "RUA",
+        logradouro: "DAS FLORES",
+        numero: "100",
+        complemento: "SALA 2",
+        bairro: "BOA VISTA",
+        municipio: "RECIFE",
+        uf: "PE",
+        descricao_situacao_cadastral: "ATIVA",
+        cnae_fiscal_descricao: "Comércio varejista de artigos de óptica",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const r = await lookupCnpj(CNPJ_VALIDO);
+    expect(fetchMock).toHaveBeenCalledWith("https://brasilapi.com.br/api/cnpj/v1/11222333000181");
+    expect(r).toEqual({
+      legalName: "STUDIO OPTICO LTDA",
+      tradeName: "Studio Óptico",
+      email: "contato@studio.com.br",
+      phone: "8133334444",
+      zipCode: "50030230",
+      street: "RUA DAS FLORES",
+      number: "100",
+      complement: "SALA 2",
+      neighborhood: "BOA VISTA",
+      city: "RECIFE",
+      state: "PE",
+      status: "ATIVA",
+      activity: "Comércio varejista de artigos de óptica",
+    });
+  });
+
+  it("devolve null quando o CNPJ não existe, o serviço falha ou a rede cai", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
+    expect(await lookupCnpj(CNPJ_VALIDO)).toBeNull();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: "CNPJ não encontrado" }) }));
+    expect(await lookupCnpj(CNPJ_VALIDO)).toBeNull();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("rede")));
+    expect(await lookupCnpj(CNPJ_VALIDO)).toBeNull();
+  });
+});
