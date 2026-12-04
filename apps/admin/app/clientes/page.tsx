@@ -5,10 +5,13 @@ import {
   apiClient,
   customerNumber,
   findByDocument,
+  findCepByAddress,
+  formatCep,
   formatDocument,
   formatPhone,
   isValidDocument,
   lookupCep,
+  lookupCnpj,
   onlyDigits,
   PAYMENT_METHOD_LABEL,
   PAYMENT_METHOD_ORDER,
@@ -970,6 +973,7 @@ function NewCustomerModal({
   const [confirmCopy, setConfirmCopy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [cnpjMsg, setCnpjMsg] = useState<{ kind: "info" | "ok" | "warn"; text: string } | null>(null);
 
   const digitCount = documentType === "cpf" ? 11 : 14;
   const documentComplete = onlyDigits(document).length === digitCount;
@@ -983,6 +987,50 @@ function NewCustomerModal({
   function changeType(type: DocumentType) {
     setDocumentType(type);
     setDocument("");
+    setCnpjMsg(null);
+  }
+
+  // CNPJ completo e válido: busca os dados abertos da Receita (BrasilAPI) e preenche o cadastro, só nos campos ainda vazios.
+  // O endereço da Receita é o comercial. Se vier sem CEP, procura o CEP pelo endereço (ViaCEP) e pede para conferir.
+  async function handleDocumentChange(value: string) {
+    const formatted = formatDocument(documentType, value);
+    setDocument(formatted);
+    setCnpjMsg(null);
+    if (documentType !== "cnpj") return;
+    const digits = onlyDigits(formatted);
+    if (digits.length !== 14 || !isValidDocument("cnpj", formatted)) return;
+    if (findByDocument(customers, formatted)) return; // já cadastrado: o aviso de duplicado cuida disso
+    setCnpjMsg({ kind: "info", text: "Buscando dados na Receita Federal..." });
+    const d = await lookupCnpj(digits);
+    if (!d) {
+      setCnpjMsg({ kind: "warn", text: "Não achei esse CNPJ na consulta pública. Preencha os dados à mão." });
+      return;
+    }
+    let zip = d.zipCode;
+    let zipFoundByAddress = false;
+    if (!zip && d.street && d.city && d.state) {
+      zip = (await findCepByAddress(d.state, d.city, d.street)) ?? "";
+      zipFoundByAddress = zip !== "";
+    }
+    const keep = (cur: string, novo: string) => (cur.trim() ? cur : novo);
+    setBusinessName((v) => keep(v, d.legalName));
+    setNewTradeName((v) => keep(v, d.tradeName));
+    setName((v) => keep(v, d.tradeName || d.legalName));
+    setEmail((v) => keep(v, d.email));
+    setPhone((v) => keep(v, d.phone ? formatPhone(d.phone) : ""));
+    setBizZip((v) => keep(v, zip ? formatCep(zip) : ""));
+    setBizStreet((v) => keep(v, d.street));
+    setBizNumber((v) => keep(v, d.number));
+    setBizComplement((v) => keep(v, d.complement));
+    setBizNeighborhood((v) => keep(v, d.neighborhood));
+    setBizCity((v) => keep(v, d.city));
+    setBizState((v) => keep(v, d.state));
+    const inativa = d.status && d.status.toUpperCase() !== "ATIVA";
+    const extra = zipFoundByAddress ? " O CEP não veio da Receita: achei pelo endereço, confira." : !zip ? " Não consegui achar o CEP: preencha à mão." : "";
+    setCnpjMsg({
+      kind: inativa || !zip || zipFoundByAddress ? "warn" : "ok",
+      text: `Dados preenchidos pela Receita no endereço comercial${inativa ? ` (situação na Receita: ${d.status})` : ""}.${extra} Confira antes de salvar; a inscrição estadual não vem da consulta.`,
+    });
   }
 
   async function handleZipBlur() {
@@ -1227,9 +1275,7 @@ function NewCustomerModal({
               required
               inputMode="numeric"
               value={document}
-              onChange={(e) =>
-                setDocument(formatDocument(documentType, e.target.value))
-              }
+              onChange={(e) => void handleDocumentChange(e.target.value)}
               placeholder={
                 documentType === "cpf" ? "000.000.000-00" : "00.000.000/0000-00"
               }
@@ -1238,6 +1284,11 @@ function NewCustomerModal({
             {documentComplete && !documentValid && (
               <p className="text-red-600 text-xs mt-1">
                 {documentType.toUpperCase()} inválido.
+              </p>
+            )}
+            {cnpjMsg && !duplicate && (
+              <p className={`text-xs mt-1 ${cnpjMsg.kind === "ok" ? "text-emerald-600" : cnpjMsg.kind === "warn" ? "text-amber-600" : "text-slate-500"}`}>
+                {cnpjMsg.text}
               </p>
             )}
             {duplicate && (
