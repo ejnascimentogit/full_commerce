@@ -83,6 +83,8 @@ Um workflow de **GitHub Actions** (`.github/workflows/ci.yml`) roda automaticame
 - Catálogo com filtro por departamento e fornecedor, busca
 - Página de produto, carrinho, checkout (endereço → pagamento → cupom → confirmação)
 - Cadastro com **CEP autopreenchido** (ViaCEP) e validação real de CPF/CNPJ (dígito verificador)
+- **Cadastro de empresa com CNPJ autopreenchido** (admin → Empresas): ao digitar um CNPJ válido, `lookupCnpj` (`packages/api-client/src/cnpj.ts`) consulta os dados abertos da Receita pela BrasilAPI (gratuita, sem chave, direto do navegador) e preenche razão social, nome fantasia, e-mail, telefone e endereço, só nos campos ainda vazios. Mostra a situação cadastral (avisa se não for ATIVA). A inscrição estadual não vem da consulta (não é dado aberto da Receita).
+- **Cadastro de cliente com CNPJ autopreenchido**: o mesmo `lookupCnpj` vale no novo cliente do admin (preenche razão social, nome fantasia, e-mail, telefone e o endereço comercial) e na criação de conta da loja (razão social, telefone e endereço de entrega). Só preenche campos vazios. Quando a Receita não traz o CEP, `findCepByAddress` (busca reversa do ViaCEP por UF, cidade e rua) procura o CEP e a tela pede para conferir; se não achar, avisa para preencher à mão.
 - Login/logout, histórico de pedidos, acompanhamento de pedido com timeline de status
 - **Roteirização automática**: a região de entrega do cliente é resolvida pelo bairro do endereço, não escolhida manualmente
 - Cupom de desconto real no checkout (%, R$ fixo, frete grátis), com pedido mínimo e frete configuráveis

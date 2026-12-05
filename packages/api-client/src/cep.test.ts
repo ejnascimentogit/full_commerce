@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatCep, lookupCep } from "./cep";
+import { findCepByAddress, formatCep, lookupCep } from "./cep";
 
 describe("formatCep", () => {
   it("aplica a máscara 00000-000", () => {
@@ -87,5 +87,42 @@ describe("lookupCep", () => {
       city: "",
       state: "",
     });
+  });
+});
+
+describe("findCepByAddress", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("não chama a rede com dados incompletos", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await findCepByAddress("", "Recife", "Rua das Flores")).toBeNull();
+    expect(await findCepByAddress("PE", "Re", "Rua das Flores")).toBeNull();
+    expect(await findCepByAddress("PE", "Recife", "Ru")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("devolve o primeiro CEP da busca, só com dígitos", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [{ cep: "50030-230" }, { cep: "50030-240" }] });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await findCepByAddress("pe", "Recife", "RUA DAS FLORES")).toBe("50030230");
+    expect(fetchMock).toHaveBeenCalledWith("https://viacep.com.br/ws/PE/Recife/RUA%20DAS%20FLORES/json/");
+  });
+
+  it("tenta de novo sem o tipo da rua e devolve null se nada for achado", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => [] })
+      .mockResolvedValueOnce({ ok: true, json: async () => [{ cep: "50030230" }] });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await findCepByAddress("PE", "Recife", "RUA DAS FLORES")).toBe("50030230");
+    expect(fetchMock).toHaveBeenLastCalledWith("https://viacep.com.br/ws/PE/Recife/DAS%20FLORES/json/");
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+    expect(await findCepByAddress("PE", "Recife", "RUA X Y")).toBeNull();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("rede")));
+    expect(await findCepByAddress("PE", "Recife", "RUA DAS FLORES")).toBeNull();
   });
 });

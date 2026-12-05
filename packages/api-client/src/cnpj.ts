@@ -1,0 +1,56 @@
+import { isValidCNPJ, onlyDigits } from "./documents";
+
+export interface CnpjData {
+  legalName: string;
+  tradeName: string;
+  email: string;
+  /** Telefone só com dígitos (DDD + número); a tela formata. */
+  phone: string;
+  zipCode: string;
+  street: string;
+  number: string;
+  complement: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+  /** Situação cadastral na Receita (ex: "ATIVA", "BAIXADA"). */
+  status: string;
+  /** Atividade principal (CNAE), só para conferência. */
+  activity: string;
+}
+
+// BrasilAPI é um serviço público e gratuito que consulta os dados abertos da Receita Federal. Mesmo padrão do lookupCep:
+// roda direto do navegador, só envia o CNPJ (dado público) e devolve null se não achar, em vez de estourar erro.
+// Inscrição estadual NÃO vem daqui: não é dado aberto da Receita (é de cada Sefaz).
+export async function lookupCnpj(cnpj: string): Promise<CnpjData | null> {
+  const digits = onlyDigits(cnpj);
+  if (digits.length !== 14 || !isValidCNPJ(digits)) return null;
+
+  let res: Response;
+  try {
+    res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${digits}`);
+  } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  const d = await res.json();
+  if (!d || typeof d !== "object" || d.message) return null;
+
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const street = [str(d.descricao_tipo_de_logradouro), str(d.logradouro)].filter(Boolean).join(" ");
+  return {
+    legalName: str(d.razao_social),
+    tradeName: str(d.nome_fantasia),
+    email: str(d.email).toLowerCase(),
+    phone: onlyDigits(str(d.ddd_telefone_1)),
+    zipCode: onlyDigits(str(d.cep)),
+    street,
+    number: str(d.numero),
+    complement: str(d.complemento),
+    neighborhood: str(d.bairro),
+    city: str(d.municipio),
+    state: str(d.uf),
+    status: str(d.descricao_situacao_cadastral),
+    activity: str(d.cnae_fiscal_descricao),
+  };
+}

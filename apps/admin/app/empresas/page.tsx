@@ -4,7 +4,7 @@ import { prepareLogoFile } from "@/lib/prepare-logo";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiClient, formatCNPJ, formatPhone } from "@ecommerce/api-client";
+import { apiClient, formatCNPJ, formatPhone, isValidCNPJ, lookupCnpj, onlyDigits } from "@ecommerce/api-client";
 import type { Company, CompanyAdminLogin, CompanyProfile, EcommerceType } from "@ecommerce/types";
 import { AdminShell } from "@/components/AdminShell";
 import { useAdminAuth } from "@/lib/admin-auth-context";
@@ -313,6 +313,7 @@ function CompanyFormModal({
   const [admins, setAdmins] = useState<CompanyAdminLogin[]>([]);
   const [emailsEdited, setEmailsEdited] = useState(false);
   const [busyLogin, setBusyLogin] = useState(false);
+  const [cnpjMsg, setCnpjMsg] = useState<{ kind: "info" | "ok" | "warn" | "erro"; text: string } | null>(null);
 
   useEffect(() => {
     if (!company) return;
@@ -375,6 +376,47 @@ function CompanyFormModal({
 
   function set<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  // Ao completar um CNPJ válido, busca os dados abertos da Receita (BrasilAPI) e preenche o cadastro.
+  // Só preenche campo vazio, para nunca apagar o que a pessoa já digitou; o que veio da Receita pode ser corrigido na tela.
+  async function handleCnpjChange(raw: string) {
+    const formatted = formatCNPJ(raw);
+    set("cnpj", formatted);
+    const digits = onlyDigits(formatted);
+    if (digits.length < 14) return setCnpjMsg(null);
+    if (!isValidCNPJ(digits)) return setCnpjMsg({ kind: "erro", text: "CNPJ inválido. Confira os números." });
+    setCnpjMsg({ kind: "info", text: "Buscando dados na Receita Federal..." });
+    const d = await lookupCnpj(digits);
+    if (!d) return setCnpjMsg({ kind: "warn", text: "Não achei esse CNPJ na consulta pública. Preencha os dados à mão." });
+    setForm((prev) => {
+      const keep = (cur: string, novo: string) => (cur.trim() ? cur : novo);
+      const display = d.tradeName || d.legalName;
+      const name = keep(prev.name, display);
+      return {
+        ...prev,
+        name,
+        slug: isEdit || prev.name.trim() ? prev.slug : slugify(name),
+        legalName: keep(prev.legalName, d.legalName),
+        tradeName: keep(prev.tradeName, d.tradeName),
+        email: keep(prev.email, d.email),
+        phone: keep(prev.phone, d.phone ? formatPhone(d.phone) : ""),
+        zipCode: keep(prev.zipCode, d.zipCode ? d.zipCode.replace(/(\d{5})(\d)/, "$1-$2") : ""),
+        street: keep(prev.street, d.street),
+        number: keep(prev.number, d.number),
+        complement: keep(prev.complement, d.complement),
+        neighborhood: keep(prev.neighborhood, d.neighborhood),
+        city: keep(prev.city, d.city),
+        state: keep(prev.state, d.state),
+        supportAdminEmail: isEdit || emailsEdited || prev.name.trim() ? prev.supportAdminEmail : suggestEmail("adm", name),
+      };
+    });
+    const inativa = d.status && d.status.toUpperCase() !== "ATIVA";
+    setCnpjMsg(
+      inativa
+        ? { kind: "warn", text: `Dados preenchidos, mas a situação na Receita é "${d.status}". Confira antes de salvar.` }
+        : { kind: "ok", text: "Dados preenchidos pela Receita Federal. Confira e complete (a inscrição estadual não vem da consulta)." },
+    );
   }
 
   function handleNameChange(value: string) {
@@ -466,7 +508,14 @@ function CompanyFormModal({
               <input value={form.tradeName} onChange={(e) => set("tradeName", e.target.value)} className={inputClass} />
             </Field>
             <Field label="CNPJ">
-              <input value={form.cnpj} onChange={(e) => set("cnpj", formatCNPJ(e.target.value))} placeholder="00.000.000/0000-00" className={inputClass} />
+              <input value={form.cnpj} onChange={(e) => void handleCnpjChange(e.target.value)} placeholder="00.000.000/0000-00" inputMode="numeric" className={inputClass} />
+              {cnpjMsg && (
+                <p
+                  className={`text-xs mt-1 ${cnpjMsg.kind === "ok" ? "text-emerald-600" : cnpjMsg.kind === "erro" ? "text-red-600" : cnpjMsg.kind === "warn" ? "text-amber-600" : "text-slate-500"}`}
+                >
+                  {cnpjMsg.text}
+                </p>
+              )}
             </Field>
             <Field label="Inscrição estadual">
               <input value={form.stateRegistration} onChange={(e) => set("stateRegistration", e.target.value)} className={inputClass} />

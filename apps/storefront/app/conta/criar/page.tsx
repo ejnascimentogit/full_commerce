@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { formatCep, formatDocument, formatPhone, isValidDocument, lookupCep, onlyDigits } from "@ecommerce/api-client";
+import { findCepByAddress, formatCep, formatDocument, formatPhone, isValidDocument, lookupCep, lookupCnpj, onlyDigits } from "@ecommerce/api-client";
 import type { DocumentType } from "@ecommerce/types";
 import { useAuth } from "@/lib/auth-context";
 import { PasswordField } from "@/components/PasswordField";
@@ -49,8 +49,30 @@ export default function CriarContaPage() {
   const documentComplete = onlyDigits(document).length === documentDigitCount;
   const documentValid = documentComplete && isValidDocument(documentType, document);
 
-  function handleDocumentChange(value: string) {
-    setDocument(formatDocument(documentType, value));
+  const [cnpjMsg, setCnpjMsg] = useState<string | null>(null);
+
+  // CNPJ completo e válido: busca a razão social e o endereço nos dados abertos da Receita (BrasilAPI) e preenche só o que está vazio.
+  // O e-mail de acesso não é tocado (é do cliente, não da empresa). Sem CEP na Receita, procura pelo endereço.
+  async function handleDocumentChange(value: string) {
+    const formatted = formatDocument(documentType, value);
+    setDocument(formatted);
+    setCnpjMsg(null);
+    if (documentType !== "cnpj" || onlyDigits(formatted).length !== 14 || !isValidDocument("cnpj", formatted)) return;
+    const d = await lookupCnpj(formatted);
+    if (!d) return;
+    let zip = d.zipCode;
+    if (!zip && d.street && d.city && d.state) zip = (await findCepByAddress(d.state, d.city, d.street)) ?? "";
+    const keep = (cur: string, novo: string) => (cur.trim() ? cur : novo);
+    setBusinessName((v) => keep(v, d.legalName));
+    setPhone((v) => keep(v, d.phone ? formatPhone(d.phone) : ""));
+    setZipCode((v) => keep(v, zip ? formatCep(zip) : ""));
+    setStreet((v) => keep(v, d.street));
+    setNumber((v) => keep(v, d.number));
+    setComplement((v) => keep(v, d.complement));
+    setNeighborhood((v) => keep(v, d.neighborhood));
+    setCity((v) => keep(v, d.city));
+    setState((v) => keep(v, d.state));
+    setCnpjMsg("Preenchemos razão social e endereço com os dados da Receita Federal. Confira e corrija se precisar.");
   }
 
   function handleDocumentTypeChange(type: DocumentType) {
@@ -187,13 +209,14 @@ export default function CriarContaPage() {
             inputMode="numeric"
             required
             value={document}
-            onChange={(e) => handleDocumentChange(e.target.value)}
+            onChange={(e) => void handleDocumentChange(e.target.value)}
             placeholder={documentType === "cpf" ? "000.000.000-00" : "00.000.000/0000-00"}
             className={`w-full border rounded-md px-3 py-2 text-sm ${documentComplete && !documentValid ? "border-red-400" : "border-slate-300"}`}
           />
           {documentComplete && !documentValid && (
             <p className="text-red-600 text-xs mt-1">{documentType.toUpperCase()} inválido.</p>
           )}
+          {cnpjMsg && <p className="text-emerald-600 text-xs mt-1">{cnpjMsg}</p>}
         </div>
 
         <Field label="E-mail" type="email" value={email} onChange={setEmail} required />
