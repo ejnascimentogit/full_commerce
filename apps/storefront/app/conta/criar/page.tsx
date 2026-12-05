@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { findCepByAddress, formatCep, formatDocument, formatPhone, isValidDocument, lookupCep, lookupCnpj, onlyDigits } from "@ecommerce/api-client";
+import { formatCep, formatDocument, formatPhone, isValidDocument, lookupCep, lookupCnpj, onlyDigits } from "@ecommerce/api-client";
 import type { DocumentType } from "@ecommerce/types";
 import { useAuth } from "@/lib/auth-context";
 import { PasswordField } from "@/components/PasswordField";
@@ -60,8 +60,7 @@ export default function CriarContaPage() {
     if (documentType !== "cnpj" || onlyDigits(formatted).length !== 14 || !isValidDocument("cnpj", formatted)) return;
     const d = await lookupCnpj(formatted);
     if (!d) return;
-    let zip = d.zipCode;
-    if (!zip && d.street && d.city && d.state) zip = (await findCepByAddress(d.state, d.city, d.street)) ?? "";
+    const zip = d.zipCode;
     const keep = (cur: string, novo: string) => (cur.trim() ? cur : novo);
     setBusinessName((v) => keep(v, d.legalName));
     setPhone((v) => keep(v, d.phone ? formatPhone(d.phone) : ""));
