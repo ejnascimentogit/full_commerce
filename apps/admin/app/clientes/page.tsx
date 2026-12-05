@@ -5,7 +5,6 @@ import {
   apiClient,
   customerNumber,
   findByDocument,
-  findCepByAddress,
   formatCep,
   formatDocument,
   formatPhone,
@@ -1006,12 +1005,8 @@ function NewCustomerModal({
       setCnpjMsg({ kind: "warn", text: "Não achei esse CNPJ na consulta pública. Preencha os dados à mão." });
       return;
     }
-    let zip = d.zipCode;
-    let zipFoundByAddress = false;
-    if (!zip && d.street && d.city && d.state) {
-      zip = (await findCepByAddress(d.state, d.city, d.street)) ?? "";
-      zipFoundByAddress = zip !== "";
-    }
+    const zip = d.zipCode;
+    const zipFoundByAddress = d.zipFromAddress;
     const keep = (cur: string, novo: string) => (cur.trim() ? cur : novo);
     setBusinessName((v) => keep(v, d.legalName));
     setNewTradeName((v) => keep(v, d.tradeName));
@@ -1026,9 +1021,15 @@ function NewCustomerModal({
     setBizCity((v) => keep(v, d.city));
     setBizState((v) => keep(v, d.state));
     const inativa = d.status && d.status.toUpperCase() !== "ATIVA";
-    const extra = zipFoundByAddress ? " O CEP não veio da Receita: achei pelo endereço, confira." : !zip ? " Não consegui achar o CEP: preencha à mão." : "";
+    const extra = zipFoundByAddress
+      ? " O CEP não veio da Receita: achei pelo endereço, confira."
+      : d.addressFromZip
+        ? " A rua não veio da Receita: completei pelo CEP, confira."
+        : !zip
+          ? " Não consegui achar o CEP: preencha à mão."
+          : "";
     setCnpjMsg({
-      kind: inativa || !zip || zipFoundByAddress ? "warn" : "ok",
+      kind: inativa || !zip || zipFoundByAddress || d.addressFromZip ? "warn" : "ok",
       text: `Dados preenchidos pela Receita no endereço comercial${inativa ? ` (situação na Receita: ${d.status})` : ""}.${extra} Confira antes de salvar; a inscrição estadual não vem da consulta.`,
     });
   }

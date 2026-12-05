@@ -1,3 +1,4 @@
+import { findCepByAddress, lookupCep } from "./cep";
 import { isValidCNPJ, onlyDigits } from "./documents";
 
 export interface CnpjData {
@@ -17,6 +18,10 @@ export interface CnpjData {
   status: string;
   /** Atividade principal (CNAE), só para conferência. */
   activity: string;
+  /** true quando a Receita não trouxe o CEP e ele foi achado pelo endereço (a tela deve pedir conferência). */
+  zipFromAddress: boolean;
+  /** true quando faltava a rua (ou bairro/cidade/UF) e ela foi completada pelo CEP. */
+  addressFromZip: boolean;
 }
 
 // BrasilAPI é um serviço público e gratuito que consulta os dados abertos da Receita Federal. Mesmo padrão do lookupCep:
@@ -38,7 +43,7 @@ export async function lookupCnpj(cnpj: string): Promise<CnpjData | null> {
 
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const street = [str(d.descricao_tipo_de_logradouro), str(d.logradouro)].filter(Boolean).join(" ");
-  return {
+  const data: CnpjData = {
     legalName: str(d.razao_social),
     tradeName: str(d.nome_fantasia),
     email: str(d.email).toLowerCase(),
@@ -52,5 +57,28 @@ export async function lookupCnpj(cnpj: string): Promise<CnpjData | null> {
     state: str(d.uf),
     status: str(d.descricao_situacao_cadastral),
     activity: str(d.cnae_fiscal_descricao),
+    zipFromAddress: false,
+    addressFromZip: false,
   };
+
+  // A Receita às vezes traz o CEP mas deixa a rua (ou o bairro/cidade) em branco: completa pelo CEP (ViaCEP).
+  if (data.zipCode.length === 8 && (!data.street || !data.neighborhood || !data.city || !data.state)) {
+    try {
+      const found = await lookupCep(data.zipCode);
+      if (found) {
+        if (!data.street && found.street) { data.street = found.street; data.addressFromZip = true; }
+        if (!data.neighborhood) data.neighborhood = found.neighborhood;
+        if (!data.city) data.city = found.city;
+        if (!data.state) data.state = found.state;
+      }
+    } catch {
+      // ViaCEP fora do ar: segue com o que a Receita trouxe.
+    }
+  }
+  // O inverso: veio o endereço sem CEP, procura o CEP pelo UF + cidade + rua.
+  if (!data.zipCode && data.street && data.city && data.state) {
+    const zip = await findCepByAddress(data.state, data.city, data.street);
+    if (zip) { data.zipCode = zip; data.zipFromAddress = true; }
+  }
+  return data;
 }

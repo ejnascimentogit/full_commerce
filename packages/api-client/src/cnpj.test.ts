@@ -55,6 +55,8 @@ describe("lookupCnpj", () => {
       state: "PE",
       status: "ATIVA",
       activity: "Comércio varejista de artigos de óptica",
+      zipFromAddress: false,
+      addressFromZip: false,
     });
   });
 
@@ -65,5 +67,33 @@ describe("lookupCnpj", () => {
     expect(await lookupCnpj(CNPJ_VALIDO)).toBeNull();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("rede")));
     expect(await lookupCnpj(CNPJ_VALIDO)).toBeNull();
+  });
+
+  it("completa a rua pelo CEP quando a Receita traz o CEP mas deixa a rua em branco", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("brasilapi")) {
+        return { ok: true, json: async () => ({ razao_social: "X LTDA", cep: "54250603", logradouro: "", numero: "", bairro: "CAVALEIRO", municipio: "JABOATAO DOS GUARARAPES", uf: "PE" }) };
+      }
+      return { ok: true, json: async () => ({ logradouro: "Rua Exemplo", bairro: "Cavaleiro", localidade: "Jaboatão dos Guararapes", uf: "PE" }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await lookupCnpj(CNPJ_VALIDO);
+    expect(r?.street).toBe("Rua Exemplo");
+    expect(r?.addressFromZip).toBe(true);
+    expect(r?.neighborhood).toBe("CAVALEIRO");
+    expect(fetchMock).toHaveBeenCalledWith("https://viacep.com.br/ws/54250603/json/");
+  });
+
+  it("acha o CEP pelo endereço quando a Receita não traz o CEP", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("brasilapi")) {
+        return { ok: true, json: async () => ({ razao_social: "X LTDA", logradouro: "DAS FLORES", descricao_tipo_de_logradouro: "RUA", municipio: "RECIFE", uf: "PE" }) };
+      }
+      return { ok: true, json: async () => [{ cep: "50030-230" }] };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await lookupCnpj(CNPJ_VALIDO);
+    expect(r?.zipCode).toBe("50030230");
+    expect(r?.zipFromAddress).toBe(true);
   });
 });

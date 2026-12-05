@@ -412,10 +412,11 @@ function CompanyFormModal({
       };
     });
     const inativa = d.status && d.status.toUpperCase() !== "ATIVA";
+    const aviso = d.zipFromAddress ? " O CEP foi achado pelo endereço: confira." : d.addressFromZip ? " A rua foi completada pelo CEP: confira." : "";
     setCnpjMsg(
       inativa
-        ? { kind: "warn", text: `Dados preenchidos, mas a situação na Receita é "${d.status}". Confira antes de salvar.` }
-        : { kind: "ok", text: "Dados preenchidos pela Receita Federal. Confira e complete (a inscrição estadual não vem da consulta)." },
+        ? { kind: "warn", text: `Dados preenchidos, mas a situação na Receita é "${d.status}". Confira antes de salvar.${aviso}` }
+        : { kind: aviso ? "warn" : "ok", text: `Dados preenchidos pela Receita Federal.${aviso} Confira e complete (a inscrição estadual não vem da consulta).` },
     );
   }
 
