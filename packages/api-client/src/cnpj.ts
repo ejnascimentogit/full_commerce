@@ -24,6 +24,13 @@ export interface CnpjData {
   addressFromZip: boolean;
 }
 
+// MEI e empresário individual têm razão social começando pelo número do CNPJ ("29.488.278 JOAO SILVA"). Para usar como nome de
+// exibição (e como base do e-mail sugerido), tira esse número do começo. Se sobrar menos de 2 letras, mantém o original.
+export function cleanCompanyName(legalName: string): string {
+  const cleaned = legalName.trim().replace(/^[\d.\-/\s]+/, "").trim();
+  return cleaned.replace(/[^A-Za-zÀ-ÿ]/g, "").length >= 2 ? cleaned : legalName.trim();
+}
+
 // BrasilAPI é um serviço público e gratuito que consulta os dados abertos da Receita Federal. Mesmo padrão do lookupCep:
 // roda direto do navegador, só envia o CNPJ (dado público) e devolve null se não achar, em vez de estourar erro.
 // Inscrição estadual NÃO vem daqui: não é dado aberto da Receita (é de cada Sefaz).

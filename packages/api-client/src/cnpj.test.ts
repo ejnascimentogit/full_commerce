@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lookupCnpj } from "./cnpj";
+import { cleanCompanyName, lookupCnpj } from "./cnpj";
 
 const CNPJ_VALIDO = "11.222.333/0001-81";
 
@@ -95,5 +95,17 @@ describe("lookupCnpj", () => {
     const r = await lookupCnpj(CNPJ_VALIDO);
     expect(r?.zipCode).toBe("50030230");
     expect(r?.zipFromAddress).toBe(true);
+  });
+});
+
+describe("cleanCompanyName", () => {
+  it("tira o número do CNPJ do começo da razão social de MEI", () => {
+    expect(cleanCompanyName("29.488.278 JOAO DA SILVA")).toBe("JOAO DA SILVA");
+    expect(cleanCompanyName("29488278 MARIA SOUZA")).toBe("MARIA SOUZA");
+    expect(cleanCompanyName("12.345.678/0001-90 - ANA LIMA")).toBe("ANA LIMA");
+  });
+  it("mantém razões sociais normais e o original se só sobrar número", () => {
+    expect(cleanCompanyName("STUDIO OPTICO LTDA")).toBe("STUDIO OPTICO LTDA");
+    expect(cleanCompanyName("29488278")).toBe("29488278");
   });
 });

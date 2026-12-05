@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   apiClient,
+  cleanCompanyName,
   customerNumber,
   findByDocument,
   formatCep,
@@ -1010,7 +1011,7 @@ function NewCustomerModal({
     const keep = (cur: string, novo: string) => (cur.trim() ? cur : novo);
     setBusinessName((v) => keep(v, d.legalName));
     setNewTradeName((v) => keep(v, d.tradeName));
-    setName((v) => keep(v, d.tradeName || d.legalName));
+    setName((v) => keep(v, d.tradeName || cleanCompanyName(d.legalName)));
     setEmail((v) => keep(v, d.email));
     setPhone((v) => keep(v, d.phone ? formatPhone(d.phone) : ""));
     setBizZip((v) => keep(v, zip ? formatCep(zip) : ""));
