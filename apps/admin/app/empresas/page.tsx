@@ -400,6 +400,7 @@ function CompanyFormModal({
         legalName: keep(prev.legalName, d.legalName),
         tradeName: keep(prev.tradeName, d.tradeName),
         email: keep(prev.email, d.email),
+        adminEmail: keep(prev.adminEmail, d.email),
         phone: keep(prev.phone, d.phone ? formatPhone(d.phone) : ""),
         zipCode: keep(prev.zipCode, d.zipCode ? d.zipCode.replace(/(\d{5})(\d)/, "$1-$2") : ""),
         street: keep(prev.street, d.street),
@@ -408,7 +409,6 @@ function CompanyFormModal({
         neighborhood: keep(prev.neighborhood, d.neighborhood),
         city: keep(prev.city, d.city),
         state: keep(prev.state, d.state),
-        supportAdminEmail: isEdit || emailsEdited || prev.name.trim() ? prev.supportAdminEmail : suggestEmail("adm", name),
       };
     });
     const inativa = d.status && d.status.toUpperCase() !== "ATIVA";
