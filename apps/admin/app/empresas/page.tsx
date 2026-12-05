@@ -4,7 +4,7 @@ import { prepareLogoFile } from "@/lib/prepare-logo";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiClient, formatCNPJ, formatPhone, isValidCNPJ, lookupCnpj, onlyDigits } from "@ecommerce/api-client";
+import { apiClient, cleanCompanyName, formatCNPJ, formatPhone, isValidCNPJ, lookupCnpj, onlyDigits } from "@ecommerce/api-client";
 import type { Company, CompanyAdminLogin, CompanyProfile, EcommerceType } from "@ecommerce/types";
 import { AdminShell } from "@/components/AdminShell";
 import { useAdminAuth } from "@/lib/admin-auth-context";
@@ -391,7 +391,7 @@ function CompanyFormModal({
     if (!d) return setCnpjMsg({ kind: "warn", text: "Não achei esse CNPJ na consulta pública. Preencha os dados à mão." });
     setForm((prev) => {
       const keep = (cur: string, novo: string) => (cur.trim() ? cur : novo);
-      const display = d.tradeName || d.legalName;
+      const display = d.tradeName || cleanCompanyName(d.legalName);
       const name = keep(prev.name, display);
       return {
         ...prev,
