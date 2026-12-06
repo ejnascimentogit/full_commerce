@@ -3,6 +3,7 @@ import "./globals.css";
 import { AdminAuthProvider } from "@/lib/admin-auth-context";
 import { ThemeInjector } from "@/components/ThemeInjector";
 import { PwaRegister } from "@/components/PwaRegister";
+import { BackdropGuard } from "@/components/BackdropGuard";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -48,6 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased text-slate-900">
         <ThemeInjector />
         <PwaRegister />
+        <BackdropGuard />
         <AdminAuthProvider>{children}</AdminAuthProvider>
       </body>
     </html>
