@@ -1817,6 +1817,14 @@ app.post("/products", async (c) => {
   const admin = await requirePerm(c, "produtos.editar");
   const input = await c.req.json();
   const vendorId = admin.role === "vendorAdmin" ? admin.vendor_id : input.vendorId;
+  // Campos obrigatórios conferidos ANTES de gerar o SKU: antes, um fornecedor/categoria vazio só falhava no banco (erro 500) e
+  // ainda gastava um número de código de produto.
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (typeof vendorId !== "string" || !UUID.test(vendorId)) throw new ApiError(422, "MISSING_FIELD", "Escolha o fornecedor.");
+  if (typeof input.categoryId !== "string" || !UUID.test(input.categoryId)) throw new ApiError(422, "MISSING_FIELD", "Escolha a categoria.");
+  if (typeof input.name !== "string" || !input.name.trim()) throw new ApiError(422, "MISSING_FIELD", "Informe o nome do produto.");
+  if (!["un", "kg", "cx"].includes(input.unitType)) throw new ApiError(422, "MISSING_FIELD", "Escolha a unidade base.");
+  if (!Number.isFinite(Number(input.basePrice)) || input.basePrice === "" || input.basePrice === null) throw new ApiError(422, "MISSING_FIELD", "Informe o preço de tabela.");
   // SKU nunca vem do admin — sempre gerado pelo banco ({número da empresa} + sequencial
   // de 5 dígitos, ex: empresa 1 → 100001, 100002...). Evita o admin digitar o código
   // errado (de outro produto) por engano, e garante que nunca colide entre empresas.
