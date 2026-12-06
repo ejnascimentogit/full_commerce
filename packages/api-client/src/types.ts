@@ -407,6 +407,7 @@ export interface ApiClient {
   /** Roteirização: cria/edita uma zona de entrega e os bairros que ela cobre. */
   createRegion(input: Omit<DeliveryRegion, "id">): Promise<DeliveryRegion>;
   updateRegion(id: string, patch: Partial<Omit<DeliveryRegion, "id">>): Promise<DeliveryRegion>;
+  deleteRegion(id: string): Promise<void>;
   /** Cor de marca, logo, carrossel de banners da home. */
   updateStoreSettings(patch: Partial<StoreSettings>): Promise<StoreSettings>;
   /** Mock: mesmo resize/encode do upload de foto de produto. Real: POST /api/settings/logo (multipart). */

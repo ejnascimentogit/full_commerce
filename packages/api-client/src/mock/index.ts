@@ -70,7 +70,7 @@ import {
   listCategories,
   updateCategory as updateCategoryStore,
 } from "./categories-store";
-import { createRegion as createRegionStore, listRegions, updateRegion as updateRegionStore } from "./regions-store";
+import { createRegion as createRegionStore, deleteRegion as deleteRegionStore, listRegions, updateRegion as updateRegionStore } from "./regions-store";
 import { getSettings, updateSettings } from "./settings-store";
 import { createPromotion as createPromotionStore, listPromotions, updatePromotion as updatePromotionStore } from "./promotions-store";
 import {
@@ -1380,6 +1380,11 @@ export const mockApiClient: ApiClient = {
   async updateRegion(id: string, patch: Partial<Omit<DeliveryRegion, "id">>): Promise<DeliveryRegion> {
     await delay(300);
     return updateRegionStore(id, patch);
+  },
+
+  async deleteRegion(id: string): Promise<void> {
+    await delay(300);
+    deleteRegionStore(id);
   },
 
   async updateStoreSettings(patch: Partial<StoreSettings>): Promise<StoreSettings> {
