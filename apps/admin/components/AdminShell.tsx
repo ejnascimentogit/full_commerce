@@ -83,6 +83,14 @@ const NAV: NavItem[] = [
   { href: "/ajuda", label: "Ajuda", icon: "❓" },
 ];
 
+// "v.2026.12.06.3" -> "Publicação nº 3 do dia 06/12/2026" (dica ao passar o mouse na versão do menu).
+function versionTooltip(version?: string): string {
+  const m = version?.match(/^v\.(\d{4})\.(\d{2})\.(\d{2})(?:\.(\d+))?$/);
+  if (!m) return "Versão do painel";
+  const date = `${m[3]}/${m[2]}/${m[1]}`;
+  return m[4] ? `Publicação nº ${m[4]} do dia ${date}` : `Publicação do dia ${date}`;
+}
+
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const { user, loading, logout } = useAdminAuth();
   const router = useRouter();
@@ -179,8 +187,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <span className="invisible">.</span>
           )}
           <span className="block text-xs font-normal text-slate-400 mt-0.5">Painel Admin</span>
-          <span className="block text-[10.5px] font-normal text-slate-500 tabular-nums" title="Versão do painel">
-            {process.env.NEXT_PUBLIC_ADMIN_VERSION}
+          <span className="block text-xs font-medium text-slate-300 tabular-nums mt-0.5" title={versionTooltip(process.env.NEXT_PUBLIC_ADMIN_VERSION)}>
+            Versão {process.env.NEXT_PUBLIC_ADMIN_VERSION}
           </span>
         </div>
         <UserMenu
