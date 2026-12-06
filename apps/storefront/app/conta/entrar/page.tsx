@@ -22,6 +22,8 @@ function EntrarForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Login de administrador usado na loja: avisa e leva ao painel da empresa.
+  const [adminUrl, setAdminUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Primeiro acesso: cliente cadastrado pelo vendedor ainda sem senha.
   const [firstAccess, setFirstAccess] = useState(false);
@@ -41,6 +43,7 @@ function EntrarForm() {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
+    setAdminUrl(null);
     try {
       if (firstAccess) {
         if (password !== confirm) {
@@ -56,6 +59,13 @@ function EntrarForm() {
       router.push(searchParams.get("redirect") ?? "/conta");
     } catch (err) {
       const code = err instanceof Error ? err.message : "";
+      if (code === "ADMIN_ACCOUNT") {
+        const url = (err as { details?: { adminUrl?: string } }).details?.adminUrl;
+        setAdminUrl(url ?? "");
+        setError("Esse e-mail é de administrador da empresa. A loja é só para clientes: entre pelo painel de administração.");
+        setSubmitting(false);
+        return;
+      }
       setError(
         firstAccess
           ? code === "WEAK_PASSWORD"
@@ -122,6 +132,13 @@ function EntrarForm() {
         )}
 
         {error && <p className="text-red-600 text-sm">{error}</p>}
+        {adminUrl && (
+          <p className="text-sm">
+            <a href={adminUrl} className="font-semibold text-brand-600 underline">
+              Abrir o painel de administração
+            </a>
+          </p>
+        )}
 
         <button
           type="submit"

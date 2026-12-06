@@ -23,6 +23,7 @@ import {
 } from "./permissions.ts";
 import { decideAdminLogin } from "./admin-login.ts";
 import { slugify, uniqueSlug } from "./slug.ts";
+import { TEST_CUSTOMER_MARK, testCustomerName, validCpfFromSeed } from "./test-customer.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1364,8 +1365,49 @@ app.post("/auth/login", async (c) => {
   const { email, password } = await c.req.json();
   const token = await signInAndGetToken(email, password);
   const { data: user } = await db().auth.getUser(token);
-  const { data: customer } = await eco().from("customers").select("*").eq("auth_user_id", user.user!.id).maybeSingle();
-  if (!customer) throw new ApiError(401, "INVALID_CREDENTIALS");
+  let { data: customer } = await eco().from("customers").select("*").eq("auth_user_id", user.user!.id).maybeSingle();
+  if (!customer) {
+    // Senha certa, mas o login é de administrador (entra no painel). Quem sabe a senha, então nada é revelado a terceiros.
+    const { data: adminRow } = await eco()
+      .from("admin_users")
+      .select("name, role, company_id")
+      .eq("auth_user_id", user.user!.id)
+      .limit(1)
+      .maybeSingle();
+    if (adminRow) {
+      // Administrador da própria empresa entrando na loja dela: cria (uma vez) um cliente de teste ligado ao login dele, para
+      // poder testar a compra com as mesmas credenciais. O nome começa com "Teste —" e fica marcado em created_by_name.
+      const storeCompanyId = await resolveCompanyId(c);
+      if (adminRow.role === "platformAdmin" && adminRow.company_id === storeCompanyId) {
+        const { data: company } = await eco().from("companies").select("profile").eq("id", storeCompanyId).maybeSingle();
+        const profile = (company?.profile ?? {}) as Record<string, unknown>;
+        const { data: created, error: createError } = await eco()
+          .from("customers")
+          .insert({
+            company_id: storeCompanyId,
+            auth_user_id: user.user!.id,
+            name: testCustomerName(String(adminRow.name ?? "")),
+            email: String(user.user!.email ?? email).toLowerCase(),
+            document_type: "cpf",
+            document: validCpfFromSeed(String(user.user!.id)),
+            phone: String(profile.phone ?? "") || "(00) 00000-0000",
+            created_via: "painel",
+            created_by_name: TEST_CUSTOMER_MARK,
+          })
+          .select("*")
+          .single();
+        if (!createError && created) customer = created;
+      }
+      if (!customer) {
+        // Outra empresa, ou o e-mail já é cliente em outro lugar: avisa e indica o painel dela.
+        const { data: co } = await eco().from("companies").select("admin_domain").eq("id", adminRow.company_id).maybeSingle();
+        const host = String(co?.admin_domain ?? "").replace(/^https?:\/\//, "");
+        throw new ApiError(403, "ADMIN_ACCOUNT", "Login de administrador.", host ? { adminUrl: `https://${host}` } : undefined);
+      }
+    } else {
+      throw new ApiError(401, "INVALID_CREDENTIALS");
+    }
+  }
   const resolved = await resolveCustomerRegion(customer);
   const { data: addresses } = await eco().from("addresses").select("*").eq("customer_id", resolved.id);
   return c.json({ token, customer: mapCustomer(resolved, addresses ?? []) });
