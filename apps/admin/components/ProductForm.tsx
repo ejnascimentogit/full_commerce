@@ -102,6 +102,16 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    // O armazenamento só aceita JPG, PNG e WebP de até 5 MB. Fotos de celular em HEIC (iPhone) ou muito grandes falhavam com
+    // a mensagem genérica; agora a tela diz o motivo antes de tentar enviar.
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setError("Formato de foto não aceito. Use JPG, PNG ou WebP (fotos HEIC do iPhone precisam ser salvas como JPG).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("A foto tem mais de 5 MB. Reduza o tamanho ou use outra foto.");
+      return;
+    }
     if (!product) {
       setError("Salve o produto primeiro. Depois abra o produto em Produtos para adicionar as fotos.");
       return;

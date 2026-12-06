@@ -35,23 +35,28 @@ export default function FornecedoresPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    await apiClient.createVendor({
-      name,
-      cnpj,
-      active: true,
-      isFeatured: false,
-      code: code || undefined,
-      referenceCode: referenceCode || undefined,
-      logoUrl,
-    });
-    setName("");
-    setCnpj("");
-    setCode("");
-    setReferenceCode("");
-    setLogoUrl(undefined);
-    setShowForm(false);
-    setSubmitting(false);
-    refresh();
+    try {
+      await apiClient.createVendor({
+        name,
+        cnpj,
+        active: true,
+        isFeatured: false,
+        code: code || undefined,
+        referenceCode: referenceCode || undefined,
+        logoUrl,
+      });
+      setName("");
+      setCnpj("");
+      setCode("");
+      setReferenceCode("");
+      setLogoUrl(undefined);
+      setShowForm(false);
+      refresh();
+    } catch {
+      alert("Não foi possível salvar o fornecedor. Confira os dados (nome e CNPJ) e tente de novo.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleNewLogoSelected(e: React.ChangeEvent<HTMLInputElement>) {
@@ -59,9 +64,14 @@ export default function FornecedoresPage() {
     e.target.value = "";
     if (!file) return;
     setUploadingNewLogo(true);
-    const url = await apiClient.uploadVendorLogo(file);
-    setLogoUrl(url);
-    setUploadingNewLogo(false);
+    try {
+      const url = await apiClient.uploadVendorLogo(file);
+      setLogoUrl(url);
+    } catch {
+      alert("Não foi possível enviar a logo. Use uma imagem JPG, PNG ou WebP de até 5 MB.");
+    } finally {
+      setUploadingNewLogo(false);
+    }
   }
 
   async function handleLogoSelected(vendor: Vendor, e: React.ChangeEvent<HTMLInputElement>) {
@@ -69,10 +79,15 @@ export default function FornecedoresPage() {
     e.target.value = "";
     if (!file) return;
     setUploadingLogoFor(vendor.id);
-    const url = await apiClient.uploadVendorLogo(file);
-    await apiClient.updateVendor(vendor.id, { logoUrl: url });
-    setUploadingLogoFor(null);
-    refresh();
+    try {
+      const url = await apiClient.uploadVendorLogo(file);
+      await apiClient.updateVendor(vendor.id, { logoUrl: url });
+      refresh();
+    } catch {
+      alert("Não foi possível enviar a logo. Use uma imagem JPG, PNG ou WebP de até 5 MB.");
+    } finally {
+      setUploadingLogoFor(null);
+    }
   }
 
   async function toggleFeatured(vendor: Vendor) {
@@ -249,15 +264,20 @@ function EditVendorModal({ vendor, onClose, onSaved }: { vendor: Vendor; onClose
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    await apiClient.updateVendor(vendor.id, {
-      name,
-      cnpj,
-      code: code || undefined,
-      referenceCode: referenceCode || undefined,
-      description: description || undefined,
-    });
-    setSaving(false);
-    onSaved();
+    try {
+      await apiClient.updateVendor(vendor.id, {
+        name,
+        cnpj,
+        code: code || undefined,
+        referenceCode: referenceCode || undefined,
+        description: description || undefined,
+      });
+      onSaved();
+    } catch {
+      alert("Não foi possível salvar o fornecedor. Confira os dados e tente de novo.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
