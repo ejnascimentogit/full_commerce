@@ -17,6 +17,9 @@ const ERRO_MENSAGEM: Record<string, string> = {
   COMPANY_NOT_FOUND: "Empresa não encontrada — atualize a página.",
   INVALID_DOCUMENT: "CNPJ inválido. Confira os números.",
   EMAIL_IN_USE: "Esse e-mail já tem um login. Use outro e-mail ou, se for desta empresa, use Redefinir senha.",
+  ALREADY_ADMIN_HERE: "Esse e-mail já é administrador desta empresa.",
+  ALREADY_ADMIN_ELSEWHERE: "Esse e-mail já é administrador de outra empresa. Hoje um login administra uma empresa só: use outro e-mail.",
+  SHARED_LOGIN: "Esse login é compartilhado com outros sistemas, então a senha não pode ser trocada por aqui (trocaria nos outros também). A pessoa deve usar \"Esqueci minha senha\" na tela de login.",
   WEAK_PASSWORD: "A senha 123456 foi recusada pelo Supabase (considerada fraca). Me avise para ajustar.",
   INVALID_FILE: "Envie um arquivo de imagem (PNG, JPG ou SVG).",
   INVALID_INPUT: "Confira os dados informados (nome e identificador são obrigatórios).",
@@ -333,9 +336,13 @@ function CompanyFormModal({
     const email = (kind === "company" ? form.adminEmail : form.supportAdminEmail).trim();
     setBusyLogin(true);
     try {
-      await apiClient.createCompanyAdmin(company.id, { kind, email });
+      const login = await apiClient.createCompanyAdmin(company.id, { kind, email });
       setAdmins(await apiClient.getCompanyAdmins(company.id));
-      alert(`Login criado: ${email}\nSenha inicial: 123456 (a pessoa pode trocar depois).`);
+      alert(
+        login.sharedLogin
+          ? `Login ligado: ${email}\nEsse e-mail já tinha conta em outro sistema nosso, então ela entra com a senha que já usa lá (a senha não foi alterada). Se esquecer, use "Esqueci minha senha" na tela de login.`
+          : `Login criado: ${email}\nSenha inicial: 123456 (a pessoa pode trocar depois).`,
+      );
     } catch (err) {
       alert(mensagemDeErro(err));
     } finally {
@@ -345,6 +352,10 @@ function CompanyFormModal({
 
   async function handleResetLogin(admin: CompanyAdminLogin) {
     if (!company) return;
+    if (admin.sharedLogin) {
+      alert(mensagemDeErro(new Error("SHARED_LOGIN")));
+      return;
+    }
     if (!window.confirm(`Voltar a senha de ${admin.email} para 123456?`)) return;
     setBusyLogin(true);
     try {
