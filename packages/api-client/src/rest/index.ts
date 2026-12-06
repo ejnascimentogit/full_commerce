@@ -434,6 +434,7 @@ function createRestApiClient(baseUrl: string): ApiClient {
       request<DeliveryRegion>("/api/regions", { method: "POST", body: JSON.stringify(input), tokenKey: ADMIN_TOKEN_KEY }),
     updateRegion: (id: string, patch: Partial<Omit<DeliveryRegion, "id">>) =>
       request<DeliveryRegion>(`/api/regions/${id}`, { method: "PATCH", body: JSON.stringify(patch), tokenKey: ADMIN_TOKEN_KEY }),
+    deleteRegion: (id: string) => request<void>(`/api/regions/${id}`, { method: "DELETE", tokenKey: ADMIN_TOKEN_KEY }),
     updateStoreSettings: (patch: Partial<StoreSettings>) =>
       request<StoreSettings>("/api/settings", { method: "PATCH", body: JSON.stringify(patch), tokenKey: ADMIN_TOKEN_KEY }),
     getCompanies: () => request<Company[]>("/api/admin/companies", { tokenKey: ADMIN_TOKEN_KEY }),

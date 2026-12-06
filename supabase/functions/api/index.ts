@@ -2215,6 +2215,20 @@ app.patch("/regions/:id", async (c) => {
   return c.json(mapRegion(data));
 });
 
+// Exclui uma zona de entrega. Clientes ligados a ela ficam sem região (o banco zera o vínculo e a região é resolvida de novo
+// pelo bairro). Zona que já tem pedido NÃO pode ser excluída (o pedido guarda a região): nesse caso, a saída é desativar.
+app.delete("/regions/:id", async (c) => {
+  const admin = await requirePlatformAdmin(c);
+  const id = c.req.param("id");
+  const { data: region } = await eco().from("delivery_regions").select("id").eq("id", id).eq("company_id", admin.company_id).maybeSingle();
+  if (!region) throw new ApiError(404, "NOT_FOUND");
+  const { count } = await eco().from("orders").select("id", { count: "exact", head: true }).eq("region_id", id);
+  if ((count ?? 0) > 0) throw new ApiError(422, "REGION_IN_USE", "Esta zona já tem pedidos. Desative em vez de excluir.");
+  const { error } = await eco().from("delivery_regions").delete().eq("id", id).eq("company_id", admin.company_id);
+  if (error) throw new ApiError(500, "DB_ERROR", error.message);
+  return c.body(null, 204);
+});
+
 // ---------- Admin: clientes ----------
 
 app.get("/admin/customers", async (c) => {

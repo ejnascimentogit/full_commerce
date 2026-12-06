@@ -42,3 +42,7 @@ export function updateRegion(id: string, patch: Partial<Omit<DeliveryRegion, "id
   writeAll(regions);
   return regions[index];
 }
+
+export function deleteRegion(id: string): void {
+  writeAll(readAll().filter((r) => r.id !== id));
+}

@@ -39,6 +39,7 @@ const EXPECTED: Record<string, string> = {
   "PATCH /vendors/:id": P("fornecedores.gerenciar"),
   "POST /regions": "requirePlatformAdmin()",
   "PATCH /regions/:id": "requirePlatformAdmin()",
+  "DELETE /regions/:id": "requirePlatformAdmin()",
   "GET /admin/customers": FINANCEIRO_OU_CLIENTES,
   "POST /admin/customers": P("clientes.editar"),
   "PATCH /admin/customers/:id": P("clientes.editar"),
