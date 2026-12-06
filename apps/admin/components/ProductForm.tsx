@@ -56,6 +56,15 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
   const [status, setStatus] = useState<Product["status"]>(product?.status ?? "active");
   const [photos, setPhotos] = useState<string[]>(product?.photos ?? []);
   const [uploading, setUploading] = useState(false);
+
+  // Se o fornecedor/categoria ainda não tinha chegado quando a tela abriu, o valor ficava vazio (a lista mostrava o primeiro,
+  // mas o estado era ""), e o salvamento falhava no servidor. Aqui o valor acompanha a lista assim que ela chega.
+  useEffect(() => {
+    if (!vendorId && user?.role !== "vendorAdmin" && vendors[0]) setVendorId(vendors[0].id);
+  }, [vendorId, vendors, user]);
+  useEffect(() => {
+    if (!categoryId && categories[0]) setCategoryId(categories[0].id);
+  }, [categoryId, categories]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activePromotion, setActivePromotion] = useState<Promotion | null>(null);
@@ -93,6 +102,10 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (!product) {
+      setError("Salve o produto primeiro. Depois abra o produto em Produtos para adicionar as fotos.");
+      return;
+    }
     setUploading(true);
     setError(null);
     try {
@@ -121,6 +134,14 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
         setError(problems[0]);
         return;
       }
+    }
+    if (!categoryId) {
+      setError("Escolha a categoria (campo obrigatório).");
+      return;
+    }
+    if (user?.role !== "vendorAdmin" && !vendorId) {
+      setError("Escolha o fornecedor (campo obrigatório). Se não houver nenhum, cadastre em Fornecedores.");
+      return;
     }
     setSubmitting(true);
     setError(null);
@@ -164,7 +185,9 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
       setError(
         err instanceof Error && err.message === "DUPLICATE_REFERENCE_CODE"
           ? "Já existe outro produto com esse código de referência do cliente — confira se não digitou o código errado."
-          : "Não foi possível salvar o produto.",
+          : err instanceof Error && err.message === "MISSING_FIELD"
+            ? "Preencha todos os campos marcados com * (nome, categoria, fornecedor, unidade e preço de tabela)."
+            : "Não foi possível salvar o produto.",
       );
       setSubmitting(false);
     }
@@ -296,13 +319,19 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
             <input type="file" accept="image/*" onChange={handlePhotoSelected} disabled={uploading} className="hidden" />
           </label>
         </div>
-        <p className="text-xs text-slate-400 mt-1.5">A primeira foto é a capa exibida no catálogo. Passe o mouse para trocar ou remover.</p>
+        <p className="text-xs text-slate-400 mt-1.5">
+          {product
+            ? "A primeira foto é a capa exibida no catálogo. Passe o mouse para trocar ou remover."
+            : "As fotos são adicionadas depois de salvar o produto: abra o produto em Produtos e envie as imagens."}
+        </p>
       </div>
 
       <div className="grid sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Categoria</label>
-          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Categoria <span className="text-red-600">*</span>
+          </label>
+          <select required value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -312,8 +341,10 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
         </div>
         {(user?.role === "platformAdmin" || user?.role === "staff") && (
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Fornecedor</label>
-            <select value={vendorId} onChange={(e) => setVendorId(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Fornecedor <span className="text-red-600">*</span>
+            </label>
+            <select required value={vendorId} onChange={(e) => setVendorId(e.target.value)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name}
@@ -326,7 +357,9 @@ export function ProductForm({ product, categories, vendors }: ProductFormProps) 
 
       <div className="grid sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Unidade base (estoque e preço de tabela)</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">
+            Unidade base (estoque e preço de tabela) <span className="text-red-600">*</span>
+          </label>
           <select value={unitType} onChange={(e) => setUnitType(e.target.value as UnitType)} className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
             {UNIT_TYPES.map((u) => (
               <option key={u.value} value={u.value}>
@@ -468,7 +501,10 @@ function Field({
 }) {
   return (
     <div>
-      <label className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
+      <label className="block text-sm font-medium text-slate-700 mb-1">
+        {label}
+        {required && <span className="text-red-600"> *</span>}
+      </label>
       <input
         type={type}
         required={required}
