@@ -23,6 +23,7 @@ import {
 } from "./permissions.ts";
 import { decideAdminLogin } from "./admin-login.ts";
 import { slugify, uniqueSlug } from "./slug.ts";
+import { ADMIN_LOGIN_MARK, adminCustomerName, validCpfFromSeed } from "./test-customer.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1364,8 +1365,49 @@ app.post("/auth/login", async (c) => {
   const { email, password } = await c.req.json();
   const token = await signInAndGetToken(email, password);
   const { data: user } = await db().auth.getUser(token);
-  const { data: customer } = await eco().from("customers").select("*").eq("auth_user_id", user.user!.id).maybeSingle();
-  if (!customer) throw new ApiError(401, "INVALID_CREDENTIALS");
+  let { data: customer } = await eco().from("customers").select("*").eq("auth_user_id", user.user!.id).maybeSingle();
+  if (!customer) {
+    // Senha certa, mas o login é de administrador (entra no painel). Quem sabe a senha, então nada é revelado a terceiros.
+    const { data: adminRow } = await eco()
+      .from("admin_users")
+      .select("name, role, company_id")
+      .eq("auth_user_id", user.user!.id)
+      .limit(1)
+      .maybeSingle();
+    if (adminRow) {
+      // Administrador da própria empresa entrando na loja dela: cria (uma vez) um cliente normal ligado ao login dele, para
+      // poder usar e testar a loja com as mesmas credenciais. Os pedidos são de verdade; o administrador cancela pelo painel.
+      const storeCompanyId = await resolveCompanyId(c);
+      if (adminRow.role === "platformAdmin" && adminRow.company_id === storeCompanyId) {
+        const { data: company } = await eco().from("companies").select("profile").eq("id", storeCompanyId).maybeSingle();
+        const profile = (company?.profile ?? {}) as Record<string, unknown>;
+        const { data: created, error: createError } = await eco()
+          .from("customers")
+          .insert({
+            company_id: storeCompanyId,
+            auth_user_id: user.user!.id,
+            name: adminCustomerName(String(adminRow.name ?? "")),
+            email: String(user.user!.email ?? email).toLowerCase(),
+            document_type: "cpf",
+            document: validCpfFromSeed(String(user.user!.id)),
+            phone: String(profile.phone ?? "") || "(00) 00000-0000",
+            created_via: "painel",
+            created_by_name: ADMIN_LOGIN_MARK,
+          })
+          .select("*")
+          .single();
+        if (!createError && created) customer = created;
+      }
+      if (!customer) {
+        // Outra empresa, ou o e-mail já é cliente em outro lugar: avisa e indica o painel dela.
+        const { data: co } = await eco().from("companies").select("admin_domain").eq("id", adminRow.company_id).maybeSingle();
+        const host = String(co?.admin_domain ?? "").replace(/^https?:\/\//, "");
+        throw new ApiError(403, "ADMIN_ACCOUNT", "Login de administrador.", host ? { adminUrl: `https://${host}` } : undefined);
+      }
+    } else {
+      throw new ApiError(401, "INVALID_CREDENTIALS");
+    }
+  }
   const resolved = await resolveCustomerRegion(customer);
   const { data: addresses } = await eco().from("addresses").select("*").eq("customer_id", resolved.id);
   return c.json({ token, customer: mapCustomer(resolved, addresses ?? []) });
@@ -2437,6 +2479,8 @@ app.patch("/admin/orders/:id/items", async (c) => {
 app.patch("/orders/:id/status", async (c) => {
   const admin = await requirePerm(c, "pedidos.status");
   const { status } = await c.req.json();
+  // Cancelar é uma permissão própria (perfil ou liberação individual); o administrador da empresa sempre pode.
+  if (status === "CANCELLED" && admin.role === "staff" && !staffPermissions(admin).has("pedidos.cancelar")) throw new ApiError(403, "FORBIDDEN", "Sem permissão para cancelar pedidos.");
   // Só um passo por vez no fluxo (Liberado -> Montado -> Faturado -> Em entrega -> Entregue). Bloqueado não avança por
   // aqui: sai quando cada motivo é resolvido (financeiro, pagamento, estoque). Cancelar pode até antes de entregue.
   const { data: current } = await eco().from("orders").select("status").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();

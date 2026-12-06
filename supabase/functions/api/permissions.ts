@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   "acesso.app",
   "pedidos.ver",
   "pedidos.status",
+  "pedidos.cancelar",
   "pedidos.ajustar",
   "pedidos.criar",
   "pedidos.alterar_plano",
@@ -44,7 +45,7 @@ const KNOWN = new Set<string>(PERMISSIONS);
 // Chaves antigas (uma por aba) -> permissões novas. A aba "pedidos" cobria Pedidos, Orçamentos e Perdidos juntos.
 export const LEGACY_PERMISSIONS: Record<string, readonly Permission[]> = {
   produtos: ["produtos.ver", "produtos.editar"],
-  pedidos: ["pedidos.ver", "pedidos.status", "pedidos.ajustar", "orcamentos.ver", "orcamentos.responder", "orcamentos.converter", "perdidos.ver"],
+  pedidos: ["pedidos.ver", "pedidos.status", "pedidos.cancelar", "pedidos.ajustar", "orcamentos.ver", "orcamentos.responder", "orcamentos.converter", "perdidos.ver"],
   clientes: ["clientes.ver", "clientes.editar"],
   financeiro: ["financeiro.ver"],
   promocoes: ["promocoes.ver", "promocoes.editar"],
@@ -56,6 +57,7 @@ export const LEGACY_PERMISSIONS: Record<string, readonly Permission[]> = {
 // Dependências: quem age sobre algo precisa poder ver. Perder o "ver" (por perfil ou por ajuste individual) derruba as ações.
 export const PERMISSION_REQUIRES: Readonly<Partial<Record<Permission, Permission>>> = {
   "pedidos.status": "pedidos.ver",
+  "pedidos.cancelar": "pedidos.ver",
   "pedidos.ajustar": "pedidos.ver",
   "pedidos.criar": "pedidos.ver",
   "pedidos.alterar_plano": "pedidos.ver",

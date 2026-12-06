@@ -27,6 +27,7 @@ export type PermissionKey =
   | "clientes.todos"
   | "pedidos.ver"
   | "pedidos.status"
+  | "pedidos.cancelar"
   | "pedidos.ajustar"
   | "pedidos.criar"
   | "pedidos.alterar_plano"

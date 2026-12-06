@@ -16,6 +16,7 @@ export function AccountMenu() {
         <Link href="/conta" className="font-medium hover:underline">
           Olá, {customer.name.split(" ")[0]}
         </Link>
+
         <button type="button" onClick={() => logout()} className="text-brand-100 hover:text-white hover:underline">
           Sair
         </button>
