@@ -32,7 +32,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     icon: "🧾",
     items: [
       { key: "pedidos.ver", label: "Ver pedidos", description: "Lista e abre os pedidos da loja." },
-      { key: "pedidos.status", label: "Mudar o status do pedido", description: "Marca como pago, separado, enviado, entregue ou cancelado." },
+      { key: "pedidos.status", label: "Mudar o status do pedido", description: "Marca como pago, separado, enviado ou entregue." },
+      { key: "pedidos.cancelar", label: "Cancelar pedido", description: "Cancela um pedido que ainda não foi entregue. Útil para o administrador desfazer pedidos feitos em testes." },
       { key: "pedidos.ajustar", label: "Ajustar itens do pedido", description: "Corrige quantidade ou peso de um item na separação." },
       { key: "pedidos.criar", label: "Digitar pedido (força de vendas)", description: "Abre o pedido em nome do cliente pela tela Novo pedido. Vendedor só vê os clientes vinculados a ele." },
       { key: "pedidos.alterar_plano", label: "Trocar o plano de pagamento do pedido", description: "Permite usar no pedido uma forma de pagamento diferente da que está no cadastro do cliente." },
@@ -111,6 +112,7 @@ export const ALL_PERMISSION_KEYS: PermissionKey[] = PERMISSION_GROUPS.flatMap((g
 /** Quem age sobre algo precisa poder ver. Espelha PERMISSION_REQUIRES do servidor. */
 export const PERMISSION_REQUIRES: Partial<Record<PermissionKey, PermissionKey>> = {
   "pedidos.status": "pedidos.ver",
+  "pedidos.cancelar": "pedidos.ver",
   "pedidos.ajustar": "pedidos.ver",
   "pedidos.criar": "pedidos.ver",
   "pedidos.alterar_plano": "pedidos.ver",
@@ -127,7 +129,7 @@ export const PERMISSION_REQUIRES: Partial<Record<PermissionKey, PermissionKey>> 
 /** Lista antiga por aba -> permissões novas. Espelha LEGACY_PERMISSIONS do servidor (só usado enquanto a pessoa não tem a permissão efetiva). */
 export const LEGACY_TABS: Record<string, PermissionKey[]> = {
   produtos: ["produtos.ver", "produtos.editar"],
-  pedidos: ["pedidos.ver", "pedidos.status", "pedidos.ajustar", "orcamentos.ver", "orcamentos.responder", "orcamentos.converter", "perdidos.ver"],
+  pedidos: ["pedidos.ver", "pedidos.status", "pedidos.cancelar", "pedidos.ajustar", "orcamentos.ver", "orcamentos.responder", "orcamentos.converter", "perdidos.ver"],
   clientes: ["clientes.ver", "clientes.editar"],
   financeiro: ["financeiro.ver"],
   promocoes: ["promocoes.ver", "promocoes.editar"],

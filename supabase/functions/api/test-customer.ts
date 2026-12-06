@@ -1,13 +1,14 @@
-// Cliente de teste de um administrador: quando o administrador entra na loja da própria empresa com o mesmo e-mail e senha do
-// painel, o sistema cria (uma vez) um cadastro de cliente ligado ao login dele, para ele poder testar a compra.
+// Cliente ligado ao login de um administrador: quando o administrador entra na loja da própria empresa com o mesmo e-mail e
+// senha do painel, o sistema cria (uma vez) um cadastro de cliente normal ligado ao login dele. É um cliente de verdade (os
+// pedidos contam normalmente); a marca em created_by_name serve só para achá-lo na lista de clientes.
 
-export const TEST_CUSTOMER_MARK = "Cliente de teste (login de administrador)";
+export const ADMIN_LOGIN_MARK = "Login de administrador";
 
-/** Nome mostrado nos pedidos e listas: deixa claro que é de teste. */
-export function testCustomerName(adminName: string): string {
+/** Nome do cliente: o do próprio administrador (sem o nome da empresa). */
+export function adminCustomerName(adminName: string): string {
   // Os nomes dos logins são "Administrador — Empresa": fica só a parte antes do " — ".
   const clean = adminName.split(" — ")[0].trim() || "Administrador";
-  return `Teste — ${clean}`;
+  return clean;
 }
 
 /** CPF válido (com dígitos verificadores) derivado de um texto, para o cliente de teste não repetir documento de ninguém real por acaso. */

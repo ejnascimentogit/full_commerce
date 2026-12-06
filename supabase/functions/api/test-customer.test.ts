@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isValidCPF } from "../../../packages/api-client/src/documents";
-import { testCustomerName, validCpfFromSeed } from "./test-customer";
+import { adminCustomerName, validCpfFromSeed } from "./test-customer";
 
 describe("validCpfFromSeed", () => {
   it("gera CPF válido, com 11 dígitos, para vários textos", () => {
@@ -16,10 +16,10 @@ describe("validCpfFromSeed", () => {
   });
 });
 
-describe("testCustomerName", () => {
-  it("prefixa com Teste e tira o nome da empresa", () => {
-    expect(testCustomerName("Suporte Full-Commerce — Studio Óptico Eucência")).toBe("Teste — Suporte Full-Commerce");
-    expect(testCustomerName("Administrador")).toBe("Teste — Administrador");
-    expect(testCustomerName("")).toBe("Teste — Administrador");
+describe("adminCustomerName", () => {
+  it("usa o nome do administrador, sem o nome da empresa", () => {
+    expect(adminCustomerName("Suporte Full-Commerce — Studio Óptico Eucência")).toBe("Suporte Full-Commerce");
+    expect(adminCustomerName("Administrador")).toBe("Administrador");
+    expect(adminCustomerName("")).toBe("Administrador");
   });
 });

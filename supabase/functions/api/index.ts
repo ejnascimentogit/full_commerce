@@ -23,7 +23,7 @@ import {
 } from "./permissions.ts";
 import { decideAdminLogin } from "./admin-login.ts";
 import { slugify, uniqueSlug } from "./slug.ts";
-import { TEST_CUSTOMER_MARK, testCustomerName, validCpfFromSeed } from "./test-customer.ts";
+import { ADMIN_LOGIN_MARK, adminCustomerName, validCpfFromSeed } from "./test-customer.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1375,8 +1375,8 @@ app.post("/auth/login", async (c) => {
       .limit(1)
       .maybeSingle();
     if (adminRow) {
-      // Administrador da própria empresa entrando na loja dela: cria (uma vez) um cliente de teste ligado ao login dele, para
-      // poder testar a compra com as mesmas credenciais. O nome começa com "Teste —" e fica marcado em created_by_name.
+      // Administrador da própria empresa entrando na loja dela: cria (uma vez) um cliente normal ligado ao login dele, para
+      // poder usar e testar a loja com as mesmas credenciais. Os pedidos são de verdade; o administrador cancela pelo painel.
       const storeCompanyId = await resolveCompanyId(c);
       if (adminRow.role === "platformAdmin" && adminRow.company_id === storeCompanyId) {
         const { data: company } = await eco().from("companies").select("profile").eq("id", storeCompanyId).maybeSingle();
@@ -1386,13 +1386,13 @@ app.post("/auth/login", async (c) => {
           .insert({
             company_id: storeCompanyId,
             auth_user_id: user.user!.id,
-            name: testCustomerName(String(adminRow.name ?? "")),
+            name: adminCustomerName(String(adminRow.name ?? "")),
             email: String(user.user!.email ?? email).toLowerCase(),
             document_type: "cpf",
             document: validCpfFromSeed(String(user.user!.id)),
             phone: String(profile.phone ?? "") || "(00) 00000-0000",
             created_via: "painel",
-            created_by_name: TEST_CUSTOMER_MARK,
+            created_by_name: ADMIN_LOGIN_MARK,
           })
           .select("*")
           .single();
@@ -2479,6 +2479,8 @@ app.patch("/admin/orders/:id/items", async (c) => {
 app.patch("/orders/:id/status", async (c) => {
   const admin = await requirePerm(c, "pedidos.status");
   const { status } = await c.req.json();
+  // Cancelar é uma permissão própria (perfil ou liberação individual); o administrador da empresa sempre pode.
+  if (status === "CANCELLED" && admin.role === "staff" && !staffPermissions(admin).has("pedidos.cancelar")) throw new ApiError(403, "FORBIDDEN", "Sem permissão para cancelar pedidos.");
   // Só um passo por vez no fluxo (Liberado -> Montado -> Faturado -> Em entrega -> Entregue). Bloqueado não avança por
   // aqui: sai quando cada motivo é resolvido (financeiro, pagamento, estoque). Cancelar pode até antes de entregue.
   const { data: current } = await eco().from("orders").select("status").eq("id", c.req.param("id")).eq("company_id", admin.company_id).maybeSingle();

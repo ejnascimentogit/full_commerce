@@ -57,6 +57,8 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
   const itemsLocked = isTerminal || (isDispatched && !settings?.allowAdjustmentsAfterDispatch);
   // Mudar o status (avancar ou cancelar) e ajustar itens sao permissoes separadas; o fornecedor nunca faz nenhuma das duas.
   const canChangeStatus = user?.role !== "vendorAdmin" && userCan(user, "pedidos.status");
+  // Cancelar tem permissão própria (perfil ou liberação individual); o administrador da empresa sempre pode, até o pedido ser entregue.
+  const canCancel = user?.role !== "vendorAdmin" && userCan(user, "pedidos.cancelar") && order.status !== "DELIVERED" && order.status !== "CANCELLED";
   const canAdjustItems = user?.role !== "vendorAdmin" ? userCan(user, "pedidos.ajustar") : true;
   // Pedido de cliente bloqueado aguardando o financeiro: não avança pra separação até ser liberado.
   const heldForFinance = !!order.financialHold;
@@ -113,11 +115,22 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
 
   async function cancelOrder() {
     setCancelling(true);
-    const updated = await apiClient.advanceOrderStatus(id, "CANCELLED");
-    setOrder(updated);
-    setCancelling(false);
-    setConfirmingBelowMinimum(false);
-    setEditingItems(false);
+    try {
+      const updated = await apiClient.advanceOrderStatus(id, "CANCELLED");
+      setOrder(updated);
+      setConfirmingBelowMinimum(false);
+      setEditingItems(false);
+    } catch {
+      alert("Não foi possível cancelar o pedido. Confira se você tem permissão para cancelar e tente de novo.");
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  // Botão "Cancelar pedido" do cabeçalho: pede confirmação antes (cancelar não tem volta).
+  async function cancelOrderWithConfirm() {
+    if (!window.confirm("Cancelar este pedido? Essa ação não pode ser desfeita.")) return;
+    await cancelOrder();
   }
 
   return (
@@ -235,6 +248,16 @@ export default function PedidoDetailPage({ params }: { params: Promise<{ id: str
             className="bg-brand-600 text-white font-semibold rounded-md px-4 py-2 text-sm hover:bg-brand-700 disabled:opacity-50"
           >
             {advancing ? "Avançando..." : `Avançar para: ${ORDER_STATUS_LABEL[nextStatus]}`}
+          </button>
+        )}
+        {canCancel && (
+          <button
+            type="button"
+            onClick={cancelOrderWithConfirm}
+            disabled={cancelling}
+            className="bg-white border border-red-300 text-red-700 font-semibold rounded-md px-4 py-2 text-sm hover:bg-red-50 disabled:opacity-50"
+          >
+            {cancelling ? "Cancelando..." : "Cancelar pedido"}
           </button>
         )}
         {user?.role === "vendorAdmin" && (

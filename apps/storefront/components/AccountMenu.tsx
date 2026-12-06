@@ -16,11 +16,7 @@ export function AccountMenu() {
         <Link href="/conta" className="font-medium hover:underline">
           Olá, {customer.name.split(" ")[0]}
         </Link>
-        {customer.createdByName?.startsWith("Cliente de teste") && (
-          <span className="text-[10px] font-semibold uppercase tracking-wide bg-amber-400 text-amber-950 rounded px-1.5 py-0.5" title="Você entrou com o login de administrador: os pedidos feitos aqui são de teste">
-            Cliente de teste
-          </span>
-        )}
+
         <button type="button" onClick={() => logout()} className="text-brand-100 hover:text-white hover:underline">
           Sair
         </button>
