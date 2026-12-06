@@ -109,3 +109,36 @@ describe("cleanCompanyName", () => {
     expect(cleanCompanyName("29488278")).toBe("29488278");
   });
 });
+
+describe("lookupCnpj: nome fantasia de reserva", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("usa a segunda fonte quando a BrasilAPI devolve o nome fantasia vazio", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("brasilapi")) return { ok: true, json: async () => ({ razao_social: "29.488.278 JOAO SILVA", nome_fantasia: null }) };
+      return { ok: true, json: async () => ({ estabelecimento: { nome_fantasia: " Studio Óptico " } }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await lookupCnpj(CNPJ_VALIDO);
+    expect(r?.tradeName).toBe("Studio Óptico");
+    expect(fetchMock).toHaveBeenCalledWith("https://publica.cnpj.ws/cnpj/11222333000181");
+  });
+
+  it("não consulta a segunda fonte quando a BrasilAPI já trouxe o nome fantasia", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ razao_social: "X", nome_fantasia: "Loja X" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await lookupCnpj(CNPJ_VALIDO))?.tradeName).toBe("Loja X");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("deixa em branco se a segunda fonte falhar", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("brasilapi")) return { ok: true, json: async () => ({ razao_social: "X", nome_fantasia: "" }) };
+      throw new Error("limite de consultas");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await lookupCnpj(CNPJ_VALIDO))?.tradeName).toBe("");
+  });
+});

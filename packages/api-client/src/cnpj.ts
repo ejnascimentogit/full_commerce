@@ -24,6 +24,18 @@ export interface CnpjData {
   addressFromZip: boolean;
 }
 
+async function lookupTradeNameFallback(digits: string): Promise<string> {
+  try {
+    const res = await fetch(`https://publica.cnpj.ws/cnpj/${digits}`);
+    if (!res.ok) return "";
+    const d = await res.json();
+    const name = d?.estabelecimento?.nome_fantasia;
+    return typeof name === "string" ? name.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 // MEI e empresário individual têm razão social começando pelo número do CNPJ ("29.488.278 JOAO SILVA"). Para usar como nome de
 // exibição (e como base do e-mail sugerido), tira esse número do começo. Se sobrar menos de 2 letras, mantém o original.
 export function cleanCompanyName(legalName: string): string {
@@ -67,6 +79,13 @@ export async function lookupCnpj(cnpj: string): Promise<CnpjData | null> {
     zipFromAddress: false,
     addressFromZip: false,
   };
+
+  // A BrasilAPI usa uma base que pode estar desatualizada e devolver o nome fantasia vazio mesmo quando a Receita tem. Nesse caso,
+  // tenta uma segunda fonte pública (CNPJ.ws). Se ela falhar ou também vier vazia, o campo fica em branco (nunca inventamos nome).
+  if (!data.tradeName) {
+    const fallback = await lookupTradeNameFallback(digits);
+    if (fallback) data.tradeName = fallback;
+  }
 
   // A Receita às vezes traz o CEP mas deixa a rua (ou o bairro/cidade) em branco: completa pelo CEP (ViaCEP).
   if (data.zipCode.length === 8 && (!data.street || !data.neighborhood || !data.city || !data.state)) {
