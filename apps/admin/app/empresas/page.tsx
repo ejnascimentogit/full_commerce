@@ -206,6 +206,38 @@ export default function EmpresasPage() {
 
 const inputClass = "w-full border border-slate-300 rounded-md px-3 py-2 text-sm";
 
+// Link de acesso (loja ou admin) com botões Abrir e Copiar. O domínio é guardado sem "https://"; aqui vira link completo.
+function AccessLink({ label, host }: { label: string; host?: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = host ? `https://${host.replace(/^https?:\/\//, "")}` : "";
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt("Copie o endereço:", url);
+    }
+  }
+  return (
+    <div>
+      <label className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
+      {url ? (
+        <div className="flex items-center gap-3">
+          <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm font-mono text-brand-600 hover:text-brand-700 underline break-all flex-1">
+            {url}
+          </a>
+          <button type="button" onClick={copy} className="text-xs font-semibold text-brand-600 hover:text-brand-700 whitespace-nowrap">
+            {copied ? "Copiado ✓" : "Copiar"}
+          </button>
+        </div>
+      ) : (
+        <p className="text-sm text-amber-600">Endereço ainda não configurado.</p>
+      )}
+    </div>
+  );
+}
+
 function Field({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={className}>
@@ -548,6 +580,17 @@ function CompanyFormModal({
             </p>
           </Field>
         </section>
+
+        {isEdit && company && (
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900">Endereços de acesso</h3>
+            <AccessLink label="Loja (clientes compram aqui)" host={company.domain} />
+            <AccessLink label="Admin (quem administra a loja entra aqui)" host={company.adminDomain} />
+            <p className="text-xs text-slate-500">
+              Para mudar o endereço (por exemplo, para um domínio próprio), use "Editar domínio" na lista de empresas.
+            </p>
+          </section>
+        )}
 
         {isEdit && (
           <section className="space-y-3">
