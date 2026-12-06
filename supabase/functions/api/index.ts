@@ -21,6 +21,7 @@ import {
   withRequirements,
   type Permission,
 } from "./permissions.ts";
+import { decideAdminLogin } from "./admin-login.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -4099,16 +4100,29 @@ app.post("/admin/companies/:id/logo", async (c) => {
 // (decisao do dono do projeto): cada pessoa troca depois. "Redefinir senha" volta pra mesma senha inicial.
 const DEFAULT_ADMIN_PASSWORD = "123456";
 
+// Procura uma conta do Supabase Auth pelo e-mail (a API admin não tem busca direta; a base é pequena, então pagina a lista).
+async function findAuthUserByEmail(email: string): Promise<{ id: string } | null> {
+  const alvo = email.trim().toLowerCase();
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await db().auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw new ApiError(500, "AUTH_ERROR", error.message);
+    const achou = data.users.find((u) => (u.email ?? "").toLowerCase() === alvo);
+    if (achou) return { id: achou.id };
+    if (data.users.length < 1000) break;
+  }
+  return null;
+}
+
 app.get("/admin/companies/:id/admins", async (c) => {
   await requirePlatformOwner(c);
   const { data, error } = await eco()
     .from("admin_users")
-    .select("id, name, email, active")
+    .select("id, name, email, active, shared_login")
     .eq("company_id", c.req.param("id"))
     .eq("role", "platformAdmin")
     .order("created_at", { ascending: true });
   if (error) throw new ApiError(500, "DB_ERROR", error.message);
-  return c.json((data ?? []).map((a) => ({ id: a.id, name: a.name, email: a.email, active: a.active ?? true })));
+  return c.json((data ?? []).map((a) => ({ id: a.id, name: a.name, email: a.email, active: a.active ?? true, sharedLogin: a.shared_login ?? false })));
 });
 
 app.post("/admin/companies/:id/admins", async (c) => {
@@ -4123,13 +4137,30 @@ app.post("/admin/companies/:id/admins", async (c) => {
   const { data: company } = await eco().from("companies").select("id, name, profile").eq("id", companyId).maybeSingle();
   if (!company) throw new ApiError(404, "COMPANY_NOT_FOUND");
 
-  const { data: created, error: createError } = await db().auth.admin.createUser({
-    email,
-    password: DEFAULT_ADMIN_PASSWORD,
-    email_confirm: true,
-  });
-  if (createError || !created.user) {
-    throw new ApiError(422, createError?.code === "weak_password" ? "WEAK_PASSWORD" : "EMAIL_IN_USE", createError?.message);
+  // A pessoa pode já ter login (ela usa outros sistemas da família Full no mesmo banco): nesse caso reaproveita a conta,
+  // sem mexer na senha dela. Só cria conta nova (senha inicial 123456) quando o e-mail ainda não existe.
+  const existingUser = await findAuthUserByEmail(email);
+  const adminRows = existingUser
+    ? ((await eco().from("admin_users").select("company_id").eq("auth_user_id", existingUser.id)).data ?? [])
+    : [];
+  const decision = decideAdminLogin(companyId, existingUser ? { id: existingUser.id } : null, adminRows as { company_id: string }[]);
+  if (decision.action === "reject") throw new ApiError(422, decision.code);
+
+  let authUserId: string;
+  let createdNow = false;
+  if (decision.action === "link") {
+    authUserId = decision.authUserId;
+  } else {
+    const { data: created, error: createError } = await db().auth.admin.createUser({
+      email,
+      password: DEFAULT_ADMIN_PASSWORD,
+      email_confirm: true,
+    });
+    if (createError || !created.user) {
+      throw new ApiError(422, createError?.code === "weak_password" ? "WEAK_PASSWORD" : "EMAIL_IN_USE", createError?.message);
+    }
+    authUserId = created.user.id;
+    createdNow = true;
   }
 
   const label = kind === "company" ? "Administrador" : "Suporte Full-Commerce";
@@ -4137,15 +4168,17 @@ app.post("/admin/companies/:id/admins", async (c) => {
     .from("admin_users")
     .insert({
       company_id: companyId,
-      auth_user_id: created.user.id,
+      auth_user_id: authUserId,
       name: `${label} — ${company.name}`,
       email,
       role: "platformAdmin",
+      shared_login: !createdNow,
     })
-    .select("id, name, email, active")
+    .select("id, name, email, active, shared_login")
     .single();
   if (error) {
-    await db().auth.admin.deleteUser(created.user.id);
+    // Só apaga a conta se ela foi criada agora; uma conta que já existia nunca é apagada.
+    if (createdNow) await db().auth.admin.deleteUser(authUserId);
     throw new ApiError(500, "DB_ERROR", error.message);
   }
 
@@ -4153,19 +4186,21 @@ app.post("/admin/companies/:id/admins", async (c) => {
   const profile = { ...((company.profile as Record<string, unknown>) ?? {}), [kind === "company" ? "adminEmail" : "supportAdminEmail"]: email };
   await eco().from("companies").update({ profile }).eq("id", companyId);
 
-  return c.json({ id: adminUser.id, name: adminUser.name, email: adminUser.email, active: adminUser.active ?? true });
+  return c.json({ id: adminUser.id, name: adminUser.name, email: adminUser.email, active: adminUser.active ?? true, sharedLogin: adminUser.shared_login ?? false });
 });
 
 app.post("/admin/companies/:id/admins/:adminId/reset-password", async (c) => {
   await requirePlatformOwner(c);
   const { data: adminUser } = await eco()
     .from("admin_users")
-    .select("auth_user_id")
+    .select("auth_user_id, shared_login")
     .eq("id", c.req.param("adminId"))
     .eq("company_id", c.req.param("id"))
     .eq("role", "platformAdmin")
     .maybeSingle();
   if (!adminUser) throw new ApiError(404, "NOT_FOUND");
+  // Conta compartilhada com outros sistemas: trocar a senha aqui trocaria nos outros também. A pessoa usa "Esqueci minha senha".
+  if (adminUser.shared_login) throw new ApiError(422, "SHARED_LOGIN");
   const { error } = await db().auth.admin.updateUserById(adminUser.auth_user_id as string, { password: DEFAULT_ADMIN_PASSWORD });
   if (error) throw new ApiError(500, "AUTH_ERROR", error.message);
   return c.body(null, 204);

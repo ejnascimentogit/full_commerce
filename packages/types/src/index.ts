@@ -127,6 +127,8 @@ export interface CompanyAdminLogin {
   name: string;
   email: string;
   active: boolean;
+  /** true quando o login reaproveita uma conta que ja existia (a pessoa usa outros sistemas da familia Full): a senha nao e nossa. */
+  sharedLogin?: boolean;
 }
 
 /** Dados cadastrais basicos de uma empresa (tela Empresas do admin, visivel so pra empresa 1). */
