@@ -30,12 +30,17 @@ export default function DepartamentosPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    await apiClient.createCategory({ name, icon: icon || undefined, slug: "" });
-    setName("");
-    setIcon("");
-    setShowForm(false);
-    setSubmitting(false);
-    refresh();
+    try {
+      await apiClient.createCategory({ name, icon: icon || undefined, slug: "" });
+      setName("");
+      setIcon("");
+      setShowForm(false);
+      refresh();
+    } catch {
+      alert("Não foi possível salvar o departamento. Confira se já existe um com esse nome e tente de novo.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   function startEditing(category: Category) {

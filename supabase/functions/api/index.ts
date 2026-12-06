@@ -22,6 +22,7 @@ import {
   type Permission,
 } from "./permissions.ts";
 import { decideAdminLogin } from "./admin-login.ts";
+import { slugify, uniqueSlug } from "./slug.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -3782,12 +3783,19 @@ app.patch("/admin/promotions/:id", async (c) => {
 app.post("/categories", async (c) => {
   const admin = await requirePerm(c, "departamentos.gerenciar");
   const input = await c.req.json();
+  // Slug vazio (a tela de Departamentos manda vazio): gera do nome e garante que seja único na empresa. Antes o slug vazio
+  // era gravado como "", e o segundo departamento da empresa batia na regra de slug único e dava erro.
+  let slug = String(input.slug ?? "").trim();
+  if (!slug) {
+    const { data: existing } = await eco().from("categories").select("slug").eq("company_id", admin.company_id);
+    slug = uniqueSlug(slugify(String(input.name ?? "")), (existing ?? []).map((r) => String(r.slug ?? "")));
+  }
   const { data, error } = await eco()
     .from("categories")
     .insert({
       company_id: admin.company_id,
       name: input.name,
-      slug: input.slug,
+      slug,
       icon: input.icon ?? null,
       parent_category_id: input.parentCategoryId ?? null,
     })
